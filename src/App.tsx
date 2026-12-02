@@ -1,0 +1,2421 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Bookmark,
+  BookmarkCheck,
+  Check,
+  ChevronDown,
+  Clock3,
+  Compass,
+  Download,
+  House,
+  KeyRound,
+  MapPin,
+  Moon,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings2,
+  Share2,
+  Smartphone,
+  Sun,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { App as CapacitorApp } from "@capacitor/app";
+import { Browser } from "@capacitor/browser";
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { StatusBar, Style } from "@capacitor/status-bar";
+import type {
+  AppTab,
+  CachedFeed,
+  FeedFilter,
+  NewsApiProvider,
+  Preferences,
+  Story,
+  StoryCategory,
+} from "./types";
+import {
+  BOOKMARKS_KEY,
+  CATEGORIES,
+  DEFAULT_PREFERENCES,
+  FEED_CACHE_KEY,
+  HOUR_MS,
+  PREFERENCES_KEY,
+  REGION_OPTIONS,
+  SAMPLE_STORIES,
+  STORY_CATEGORIES,
+  ageLabel,
+  fetchArticleExcerpt,
+  fetchComprehensiveFeed,
+  fetchTopicFeed,
+  nextReminderDate,
+  relativeRegionDate,
+  updatedLabel,
+} from "./utils/news";
+
+const QUICK_SEARCH_TOPICS = [
+  "India",
+  "AI",
+  "Tech",
+  "Markets",
+  "ISRO",
+  "Climate",
+  "Startups",
+];
+
+function getCachedFeed(): CachedFeed | null {
+  try {
+    const value = localStorage.getItem(FEED_CACHE_KEY);
+    if (!value) return null;
+    const parsed = JSON.parse(value) as CachedFeed;
+    if (!Array.isArray(parsed.stories) || parsed.stories.length === 0) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function useStoredValue<T>(
+  key: string,
+  fallback: T
+): [T, React.Dispatch<React.SetStateAction<T>>] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const stored = localStorage.getItem(key);
+      if (!stored) return fallback;
+      const parsed = JSON.parse(stored) as unknown;
+      if (Array.isArray(fallback)) {
+        return Array.isArray(parsed) ? (parsed as T) : fallback;
+      }
+      if (
+        fallback &&
+        typeof fallback === "object" &&
+        parsed &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed)
+      ) {
+        return { ...fallback, ...parsed } as T;
+      }
+      return parsed as T;
+    } catch {
+      return fallback;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Storage unavailable or full
+    }
+  }, [key, value]);
+
+  return [value, setValue];
+}
+
+const OrbitLogo = memo(function OrbitLogo({ size = 24 }: { size?: number }) {
+  return (
+    <svg
+      className="orbit-logo-svg"
+      width={size}
+      height={size}
+      viewBox="0 0 96 96"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="48" cy="48" r="30" stroke="currentColor" strokeWidth="3.2" />
+      <ellipse
+        cx="48"
+        cy="48"
+        rx="15.3"
+        ry="30"
+        stroke="currentColor"
+        strokeOpacity="0.8"
+        strokeWidth="2.6"
+      />
+      <ellipse
+        cx="48"
+        cy="48"
+        rx="30"
+        ry="14.1"
+        stroke="currentColor"
+        strokeOpacity="0.8"
+        strokeWidth="2.6"
+      />
+      <path
+        d="M18.8 36.8h58.4M18.8 59.2h58.4"
+        stroke="currentColor"
+        strokeOpacity="0.62"
+        strokeWidth="2.4"
+      />
+      <circle
+        cx="72.2"
+        cy="23.5"
+        r="7.4"
+        fill="var(--accent)"
+        stroke="var(--bg)"
+        strokeWidth="3.5"
+      />
+    </svg>
+  );
+});
+
+const LaunchSplash = memo(function LaunchSplash({
+  leaving,
+  onSkip,
+}: {
+  leaving: boolean;
+  onSkip: () => void;
+}) {
+  return (
+    <div
+      className={`launch-splash ${leaving ? "launch-splash--leaving" : ""}`}
+      onClick={onSkip}
+      aria-hidden="true"
+    >
+      <div className="launch-splash__stage">
+        <div className="launch-logo">
+          {/* Outer counter-rotating orbital track */}
+          <svg
+            className="launch-logo__track"
+            viewBox="0 0 120 120"
+            fill="none"
+          >
+            <circle
+              cx="60"
+              cy="60"
+              r="52"
+              stroke="currentColor"
+              strokeWidth="1"
+              strokeDasharray="4 6"
+              strokeOpacity="0.28"
+            />
+          </svg>
+
+          {/* Rotating globe wireframe */}
+          <svg
+            className="launch-logo__globe"
+            viewBox="0 0 96 96"
+            fill="none"
+          >
+            <circle cx="48" cy="48" r="30" stroke="currentColor" strokeWidth="2.4" />
+            <ellipse
+              cx="48"
+              cy="48"
+              rx="15.3"
+              ry="30"
+              stroke="currentColor"
+              strokeOpacity="0.8"
+              strokeWidth="2"
+            />
+            <ellipse
+              cx="48"
+              cy="48"
+              rx="30"
+              ry="14.1"
+              stroke="currentColor"
+              strokeOpacity="0.8"
+              strokeWidth="2"
+            />
+            <path
+              d="M18.8 36.8h58.4M18.8 59.2h58.4"
+              stroke="currentColor"
+              strokeOpacity="0.62"
+              strokeWidth="1.8"
+            />
+          </svg>
+
+          {/* Revolving satellite dot + orbital arc */}
+          <svg
+            className="launch-logo__satellite"
+            viewBox="0 0 96 96"
+            fill="none"
+          >
+            <path
+              d="M48 18 A30 30 0 0 1 72.2 23.5"
+              stroke="var(--accent)"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeOpacity="0.85"
+            />
+            <circle
+              cx="72.2"
+              cy="23.5"
+              r="7.4"
+              fill="var(--accent)"
+              stroke="var(--bg)"
+              strokeWidth="3.2"
+            />
+          </svg>
+        </div>
+
+        <div className="launch-splash__wordmark">
+          <span>Orbit</span>
+          <i className="launch-splash__rule" />
+        </div>
+      </div>
+    </div>
+  );
+});
+
+const CategoryTabs = memo(function CategoryTabs({
+  value,
+  onChange,
+}: {
+  value: FeedFilter;
+  onChange: (category: FeedFilter) => void;
+}) {
+  return (
+    <div className="topic-tabs" role="tablist" aria-label="News categories">
+      {CATEGORIES.map((category) => {
+        const active = value === category;
+        const label = category === "Technology" ? "Tech" : category;
+        return (
+          <button
+            key={category}
+            role="tab"
+            className={`topic-tab ${active ? "topic-tab--active" : ""}`}
+            onClick={() => onChange(category)}
+            aria-selected={active}
+          >
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+});
+
+const BookmarkButton = memo(function BookmarkButton({
+  saved,
+  onClick,
+  compact = false,
+}: {
+  saved: boolean;
+  onClick: () => void;
+  compact?: boolean;
+}) {
+  const Icon = saved ? BookmarkCheck : Bookmark;
+  return (
+    <button
+      className={`bookmark-btn ${compact ? "bookmark-btn--compact" : ""} ${
+        saved ? "bookmark-btn--saved" : ""
+      }`}
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+      aria-label={saved ? "Remove bookmark" : "Save story"}
+      title={saved ? "Remove bookmark" : "Save story"}
+    >
+      <Icon size={compact ? 17 : 19} strokeWidth={1.8} />
+    </button>
+  );
+});
+
+const LeadStory = memo(function LeadStory({
+  story,
+  saved,
+  onOpen,
+  onBookmark,
+}: {
+  story: Story;
+  saved: boolean;
+  onOpen: (story: Story) => void;
+  onBookmark: (story: Story) => void;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [story.image]);
+
+  const showImage = Boolean(story.hasRealImage && story.image && !imgFailed);
+
+  return (
+    <article
+      className={`lead-story ${showImage ? "lead-story--blended" : "lead-story--text"}`}
+      onClick={() => onOpen(story)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen(story);
+        }
+      }}
+    >
+      {showImage && (
+        <div className="lead-story__media">
+          <img
+            src={story.image}
+            alt=""
+            className="lead-story__image"
+            decoding="async"
+            fetchPriority="high"
+            onError={() => setImgFailed(true)}
+          />
+          <div className="lead-story__scrim" aria-hidden="true" />
+        </div>
+      )}
+      <div className="lead-story__body">
+        <div className="lead-story__meta">
+          <span className="story-cat">{story.category}</span>
+          <span>·</span>
+          <span className="story-source">{story.source}</span>
+          <span>·</span>
+          <span>{ageLabel(story.publishedAt)}</span>
+        </div>
+        <h2 className="lead-story__title">{story.title}</h2>
+        <p className="lead-story__summary">{story.summary}</p>
+        <div className="lead-story__footer">
+          <span className="lead-story__readtime">{story.readMinutes} min read</span>
+          <BookmarkButton saved={saved} onClick={() => onBookmark(story)} compact />
+        </div>
+      </div>
+    </article>
+  );
+});
+
+const StoryRow = memo(function StoryRow({
+  story,
+  saved,
+  onOpen,
+  onBookmark,
+}: {
+  story: Story;
+  saved: boolean;
+  onOpen: (story: Story) => void;
+  onBookmark: (story: Story) => void;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [story.thumbImage, story.image]);
+
+  const thumb = story.thumbImage || story.image;
+  const showThumb = Boolean(story.hasRealImage && thumb && !imgFailed);
+
+  return (
+    <article className="story-row">
+      <div
+        className="story-row__clickable"
+        onClick={() => onOpen(story)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onOpen(story);
+          }
+        }}
+      >
+        <div className="story-row__content">
+          <div className="story-row__meta">
+            <span className="story-cat">{story.category}</span>
+            <span>·</span>
+            <span className="story-source">{story.source}</span>
+            <span>·</span>
+            <span>{ageLabel(story.publishedAt)}</span>
+          </div>
+          <h3 className="story-row__title">{story.title}</h3>
+          <p className="story-row__summary">{story.summary}</p>
+        </div>
+        {showThumb && (
+          <div className="story-row__thumb">
+            <img
+              src={thumb}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={() => setImgFailed(true)}
+            />
+          </div>
+        )}
+      </div>
+      <div className="story-row__bar">
+        <span className="story-row__time">{story.readMinutes} min read</span>
+        <BookmarkButton saved={saved} onClick={() => onBookmark(story)} compact />
+      </div>
+    </article>
+  );
+});
+
+function SkeletonFeed() {
+  return (
+    <div className="skeleton-wrap" aria-hidden="true">
+      <div className="skeleton-hero shimmer" />
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="skeleton-row">
+          <div className="skeleton-lines">
+            <div className="skeleton-line skeleton-line--short shimmer" />
+            <div className="skeleton-line shimmer" />
+            <div className="skeleton-line skeleton-line--med shimmer" />
+          </div>
+          <div className="skeleton-thumb shimmer" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      className={`toggle ${checked ? "toggle--on" : ""}`}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+    >
+      <span />
+    </button>
+  );
+}
+
+function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="empty-state">
+      <h2>{title}</h2>
+      <p>{description}</p>
+      {action}
+    </div>
+  );
+}
+
+const NavButton = memo(function NavButton({
+  active,
+  label,
+  icon,
+  onClick,
+  badge = 0,
+}: {
+  active: boolean;
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  badge?: number;
+}) {
+  return (
+    <button
+      className={`nav-button ${active ? "nav-button--active" : ""}`}
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+    >
+      <span className="nav-button__icon">
+        {icon}
+        {badge > 0 && (
+          <span className="nav-button__badge">{badge > 99 ? "99+" : badge}</span>
+        )}
+      </span>
+      <span className="nav-button__label">{label}</span>
+    </button>
+  );
+});
+
+function App() {
+  const cached = useMemo(() => getCachedFeed(), []);
+  const [splashPhase, setSplashPhase] = useState<"active" | "leaving" | "done">("active");
+  const [stories, setStories] = useState<Story[]>(cached?.stories ?? SAMPLE_STORIES);
+  const [feedMode, setFeedMode] = useState<"live" | "sample">(cached?.mode ?? "sample");
+  const [lastUpdated, setLastUpdated] = useState<number | null>(cached?.updatedAt ?? null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadingTopic, setLoadingTopic] = useState<StoryCategory | null>(null);
+  const [activeTab, setActiveTab] = useState<AppTab>("home");
+  const [activeFilter, setActiveFilter] = useState<FeedFilter>("For you");
+  const [selectedStory, setSelectedStory] = useState<Story | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [regionSheetOpen, setRegionSheetOpen] = useState(false);
+  const [toast, setToast] = useState("");
+  const [preferences, setPreferences] = useStoredValue<Preferences>(
+    PREFERENCES_KEY,
+    DEFAULT_PREFERENCES
+  );
+  const [savedArchive, setSavedArchive] = useStoredValue<Story[]>(BOOKMARKS_KEY, []);
+  const [online, setOnline] = useState(
+    typeof navigator === "undefined" ? true : navigator.onLine
+  );
+  const [systemIsDark, setSystemIsDark] = useState(() =>
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-color-scheme: dark)").matches
+  );
+
+  const resolvedTheme: "midnight" | "paper" =
+    preferences.theme === "system"
+      ? systemIsDark
+        ? "midnight"
+        : "paper"
+      : preferences.theme;
+
+  const savedIdSet = useMemo(
+    () => new Set(savedArchive.map((story) => story.id)),
+    [savedArchive]
+  );
+
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshLock = useRef(false);
+  const hydratedTopicsRef = useRef<Set<string>>(new Set());
+  const lastUpdatedRef = useRef<number | null>(lastUpdated);
+  const onlineRef = useRef<boolean>(online);
+  const regionRef = useRef<string>(preferences.region);
+  const apiPrefsRef = useRef({
+    newsApiProvider: preferences.newsApiProvider,
+    newsApiKey: preferences.newsApiKey,
+  });
+  const activeFilterRef = useRef<FeedFilter>(activeFilter);
+  const navStateRef = useRef({ activeTab, searchOpen, selectedStory, regionSheetOpen });
+
+  lastUpdatedRef.current = lastUpdated;
+  onlineRef.current = online;
+  regionRef.current = preferences.region;
+  apiPrefsRef.current = {
+    newsApiProvider: preferences.newsApiProvider,
+    newsApiKey: preferences.newsApiKey,
+  };
+  activeFilterRef.current = activeFilter;
+  navStateRef.current = { activeTab, searchOpen, selectedStory, regionSheetOpen };
+
+  const touchStartY = useRef<number | null>(null);
+  const pullDistanceRef = useRef(0);
+  const pullIndicatorRef = useRef<HTMLDivElement | null>(null);
+  const pullLabelRef = useRef<HTMLSpanElement | null>(null);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 2800);
+  }, []);
+
+  const persistFeedCache = useCallback(
+    (nextStories: Story[], timestamp: number, region: string) => {
+      const nextCache: CachedFeed = {
+        stories: nextStories.slice(0, 90),
+        updatedAt: timestamp,
+        mode: "live",
+        region,
+      };
+      try {
+        localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(nextCache));
+      } catch {
+        // Ignore quota errors
+      }
+    },
+    []
+  );
+
+  const refreshFeed = useCallback(
+    async (
+      quiet = false,
+      targetRegion?: string,
+      apiOverride?: Pick<Preferences, "newsApiProvider" | "newsApiKey">
+    ) => {
+      if (refreshLock.current) return;
+      refreshLock.current = true;
+      setIsRefreshing(true);
+
+      const region = targetRegion ?? regionRef.current;
+      const apiPrefs = apiOverride ?? apiPrefsRef.current;
+      try {
+        let combined = await fetchComprehensiveFeed(region, apiPrefs);
+        if (!combined.length) throw new Error("No headlines returned.");
+
+        const currentFilter = activeFilterRef.current;
+        if (currentFilter !== "For you") {
+          const matching = combined.filter((s) => s.category === currentFilter);
+          if (matching.length < 6) {
+            try {
+              const topicStories = await fetchTopicFeed(
+                region,
+                currentFilter,
+                apiPrefs
+              );
+              const existingIds = new Set(combined.map((s) => s.id));
+              combined = [
+                ...combined,
+                ...topicStories.filter((s) => !existingIds.has(s.id)),
+              ];
+              hydratedTopicsRef.current.add(`${region}:${currentFilter}`);
+            } catch {
+              // Keep base feed
+            }
+          }
+        } else {
+          hydratedTopicsRef.current.clear();
+        }
+
+        const timestamp = Date.now();
+        setStories(combined);
+        setFeedMode("live");
+        setLastUpdated(timestamp);
+        persistFeedCache(combined, timestamp, region);
+        if (!quiet) notify(`${combined.length} stories loaded (${region}).`);
+      } catch {
+        setOnline(navigator.onLine);
+        if (!quiet) {
+          notify(
+            navigator.onLine
+              ? "Couldn't reach news feeds right now. Showing saved edition."
+              : "Offline. Showing saved edition."
+          );
+        }
+      } finally {
+        refreshLock.current = false;
+        setIsRefreshing(false);
+      }
+    },
+    [notify, persistFeedCache]
+  );
+
+  const ensureTopicStories = useCallback(
+    async (category: FeedFilter) => {
+      if (category === "For you") return;
+      const cacheKey = `${regionRef.current}:${category}`;
+      if (hydratedTopicsRef.current.has(cacheKey)) return;
+
+      const currentCount = stories.filter((s) => s.category === category).length;
+      if (currentCount >= 8) {
+        hydratedTopicsRef.current.add(cacheKey);
+        return;
+      }
+
+      setLoadingTopic(category);
+      try {
+        const topicStories = await fetchTopicFeed(
+          regionRef.current,
+          category,
+          apiPrefsRef.current
+        );
+        hydratedTopicsRef.current.add(cacheKey);
+        if (topicStories.length > 0) {
+          setStories((prev) => {
+            const seen = new Set(prev.map((s) => s.id));
+            const merged = [...prev, ...topicStories.filter((s) => !seen.has(s.id))];
+            if (feedMode === "live" && lastUpdatedRef.current) {
+              persistFeedCache(merged, lastUpdatedRef.current, regionRef.current);
+            }
+            return merged;
+          });
+          setFeedMode("live");
+          if (!lastUpdatedRef.current) setLastUpdated(Date.now());
+        }
+      } catch {
+        // Keep existing stories
+      } finally {
+        setLoadingTopic((current) => (current === category ? null : current));
+      }
+    },
+    [feedMode, persistFeedCache, stories]
+  );
+
+  const handleFilterChange = useCallback(
+    (category: FeedFilter) => {
+      setActiveFilter(category);
+      void ensureTopicStories(category);
+    },
+    [ensureTopicStories]
+  );
+
+  useEffect(() => {
+    void refreshFeed(true);
+  }, [refreshFeed]);
+
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const leaveDelay = prefersReduced ? 160 : 1180;
+    const doneDelay = prefersReduced ? 320 : 1540;
+
+    const leaveTimer = window.setTimeout(() => setSplashPhase("leaving"), leaveDelay);
+    const doneTimer = window.setTimeout(() => setSplashPhase("done"), doneDelay);
+    return () => {
+      window.clearTimeout(leaveTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!preferences.hourlyRefresh) return;
+    const timer = window.setInterval(() => {
+      void refreshFeed(true);
+    }, HOUR_MS);
+
+    const refreshIfDue = () => {
+      const updated = lastUpdatedRef.current;
+      if (
+        document.visibilityState === "visible" &&
+        (!updated || Date.now() - updated >= HOUR_MS)
+      ) {
+        void refreshFeed(true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", refreshIfDue);
+    let resumeHandle: { remove: () => Promise<void> } | null = null;
+    let cancelled = false;
+    if (Capacitor.isNativePlatform()) {
+      void CapacitorApp.addListener("resume", refreshIfDue).then((handle) => {
+        if (cancelled) void handle.remove();
+        else resumeHandle = handle;
+      });
+    }
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshIfDue);
+      if (resumeHandle) void resumeHandle.remove();
+    };
+  }, [preferences.hourlyRefresh, refreshFeed]);
+
+  useEffect(() => {
+    const updateOnline = () => {
+      const connected = navigator.onLine;
+      const wasOffline = !onlineRef.current;
+      setOnline(connected);
+      if (connected && wasOffline) void refreshFeed(true);
+    };
+    window.addEventListener("online", updateOnline);
+    window.addEventListener("offline", updateOnline);
+    return () => {
+      window.removeEventListener("online", updateOnline);
+      window.removeEventListener("offline", updateOnline);
+    };
+  }, [refreshFeed]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let cancelled = false;
+    let removeListener: (() => void) | undefined;
+    void CapacitorApp.addListener("backButton", () => {
+      const state = navStateRef.current;
+      if (state.regionSheetOpen) setRegionSheetOpen(false);
+      else if (state.selectedStory) setSelectedStory(null);
+      else if (state.searchOpen) setSearchOpen(false);
+      else if (state.activeTab !== "home") {
+        setActiveTab("home");
+        window.scrollTo(0, 0);
+      } else {
+        void CapacitorApp.exitApp();
+      }
+    }).then((handle) => {
+      if (cancelled) void handle.remove();
+      else removeListener = () => void handle.remove();
+    });
+    return () => {
+      cancelled = true;
+      removeListener?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    setSystemIsDark(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => setSystemIsDark(event.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const isDark = resolvedTheme === "midnight";
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", isDark ? "#000000" : "#f8f6f1");
+    }
+    document.documentElement.style.background = isDark ? "#000000" : "#f8f6f1";
+    document.body.style.background = isDark ? "#000000" : "#f8f6f1";
+
+    if (!Capacitor.isNativePlatform()) return;
+    void StatusBar.setBackgroundColor({
+      color: isDark ? "#000000" : "#f8f6f1",
+    });
+    void StatusBar.setStyle({
+      style: isDark ? Style.Dark : Style.Light,
+    });
+  }, [resolvedTheme]);
+
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || !preferences.dailyReminder) return;
+    const schedule = async () => {
+      try {
+        const permission = await LocalNotifications.checkPermissions();
+        if (permission.display !== "granted") return;
+        await LocalNotifications.schedule({
+          notifications: [
+            {
+              id: 74101,
+              title: "Your Orbit news edition is ready",
+              body: "Catch up on today's India, Tech, and World headlines.",
+              schedule: { at: nextReminderDate(preferences.reminderTime), repeats: true },
+              smallIcon: "ic_stat_orbit",
+            },
+          ],
+        });
+      } catch {
+        notify("Check notification permissions in Android settings.");
+      }
+    };
+    void schedule();
+  }, [notify, preferences.dailyReminder, preferences.reminderTime]);
+
+  const patchPreferences = useCallback(
+    (next: Partial<Preferences>) => {
+      setPreferences((current) => ({ ...current, ...next }));
+    },
+    [setPreferences]
+  );
+
+  const selectRegion = useCallback(
+    (region: string) => {
+      setRegionSheetOpen(false);
+      if (region === regionRef.current) return;
+      patchPreferences({ region });
+      hydratedTopicsRef.current.clear();
+      void refreshFeed(false, region);
+    },
+    [patchPreferences, refreshFeed]
+  );
+
+  const toggleBookmark = useCallback(
+    (story: Story) => {
+      setSavedArchive((current) => {
+        const isSaved = current.some((item) => item.id === story.id);
+        const next = isSaved
+          ? current.filter((item) => item.id !== story.id)
+          : [story, ...current];
+        notify(isSaved ? "Removed from Saved." : "Saved for offline reading.");
+        return next;
+      });
+    },
+    [notify, setSavedArchive]
+  );
+
+  const clearSaved = useCallback(() => {
+    setSavedArchive([]);
+    notify("Saved list cleared.");
+  }, [notify, setSavedArchive]);
+
+  const openStory = useCallback((story: Story) => {
+    setSearchOpen(false);
+    setRegionSheetOpen(false);
+    setSelectedStory(story);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const changeTab = useCallback((tab: AppTab) => {
+    setSearchOpen(false);
+    setSelectedStory(null);
+    setRegionSheetOpen(false);
+    setActiveTab(tab);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const openSearch = useCallback(() => {
+    setSearchQuery("");
+    setSearchOpen(true);
+    setSelectedStory(null);
+    setRegionSheetOpen(false);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const shareStory = useCallback(
+    async (story: Story) => {
+      try {
+        if (navigator.share) {
+          await navigator.share({
+            title: story.title,
+            text: story.summary,
+            url: story.url,
+          });
+        } else {
+          await navigator.clipboard.writeText(story.url);
+          notify("Link copied.");
+        }
+      } catch {
+        // User cancelled share
+      }
+    },
+    [notify]
+  );
+
+  const openOriginal = useCallback(async (story: Story) => {
+    try {
+      if (Capacitor.isNativePlatform()) await Browser.open({ url: story.url });
+      else window.open(story.url, "_blank", "noopener,noreferrer");
+    } catch {
+      window.open(story.url, "_blank", "noopener,noreferrer");
+    }
+  }, []);
+
+  const changeReminder = useCallback(
+    async (enabled: boolean) => {
+      if (!enabled) {
+        if (Capacitor.isNativePlatform()) {
+          try {
+            await LocalNotifications.cancel({ notifications: [{ id: 74101 }] });
+          } catch {
+            // Ignore
+          }
+        }
+        patchPreferences({ dailyReminder: false });
+        notify("Daily reminder turned off.");
+        return;
+      }
+      if (!Capacitor.isNativePlatform()) {
+        notify("Daily reminders run on the Android app.");
+        return;
+      }
+      try {
+        const current = await LocalNotifications.checkPermissions();
+        const permissions =
+          current.display === "granted"
+            ? current
+            : await LocalNotifications.requestPermissions();
+        if (permissions.display !== "granted") {
+          notify("Allow notifications in Android settings to enable reminders.");
+          return;
+        }
+        patchPreferences({ dailyReminder: true });
+        notify(`Daily reminder set for ${preferences.reminderTime}.`);
+      } catch {
+        notify("Notifications are unavailable on this device.");
+      }
+    },
+    [notify, patchPreferences, preferences.reminderTime]
+  );
+
+  const toggleTopic = useCallback(
+    (topic: StoryCategory) => {
+      setPreferences((current) => {
+        const exists = current.followedTopics.includes(topic);
+        return {
+          ...current,
+          followedTopics: exists
+            ? current.followedTopics.filter((item) => item !== topic)
+            : [...current.followedTopics, topic],
+        };
+      });
+    },
+    [setPreferences]
+  );
+
+  const filteredStories = useMemo(() => {
+    const base = stories.filter((story) => {
+      if (activeFilter === "For you") {
+        return (
+          preferences.followedTopics.length === 0 ||
+          preferences.followedTopics.includes(story.category)
+        );
+      }
+      return story.category === activeFilter;
+    });
+    return base.length > 0 || activeFilter !== "For you" ? base : stories;
+  }, [activeFilter, preferences.followedTopics, stories]);
+
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return [];
+    const seen = new Set<string>();
+    const combined: Story[] = [];
+    for (const story of [...stories, ...savedArchive]) {
+      if (seen.has(story.id)) continue;
+      seen.add(story.id);
+      if (
+        `${story.title} ${story.summary} ${story.source} ${story.category}`
+          .toLowerCase()
+          .includes(query)
+      ) {
+        combined.push(story);
+      }
+    }
+    return combined;
+  }, [savedArchive, searchQuery, stories]);
+
+  const heroStory = useMemo(() => {
+    const withImage = filteredStories.find((s) => s.hasRealImage);
+    return withImage ?? filteredStories[0] ?? stories[0] ?? SAMPLE_STORIES[0];
+  }, [filteredStories, stories]);
+
+  const visibleStories = useMemo(
+    () => filteredStories.filter((story) => story.id !== heroStory.id),
+    [filteredStories, heroStory.id]
+  );
+
+  const resetPullVisual = () => {
+    pullDistanceRef.current = 0;
+    if (pullIndicatorRef.current) {
+      pullIndicatorRef.current.style.opacity = "0";
+      pullIndicatorRef.current.style.transform = "translate3d(-50%, -18px, 0)";
+    }
+  };
+
+  const onTouchStart = (event: React.TouchEvent<HTMLElement>) => {
+    if (selectedStory || searchOpen || regionSheetOpen || refreshLock.current) {
+      touchStartY.current = null;
+      return;
+    }
+    touchStartY.current =
+      window.scrollY <= 2 ? event.touches[0]?.clientY ?? null : null;
+    pullDistanceRef.current = 0;
+  };
+
+  const onTouchMove = (event: React.TouchEvent<HTMLElement>) => {
+    if (touchStartY.current === null || refreshLock.current) return;
+    if (window.scrollY > 2) {
+      touchStartY.current = null;
+      resetPullVisual();
+      return;
+    }
+    const delta = (event.touches[0]?.clientY ?? 0) - touchStartY.current;
+    if (delta <= 10) {
+      resetPullVisual();
+      return;
+    }
+    const damped = Math.min(88, (delta - 10) * 0.55);
+    pullDistanceRef.current = damped;
+    if (pullIndicatorRef.current) {
+      const progress = Math.min(1, damped / 56);
+      pullIndicatorRef.current.style.opacity = String(progress);
+      pullIndicatorRef.current.style.transform = `translate3d(-50%, ${Math.round(
+        damped * 0.45
+      )}px, 0)`;
+    }
+    if (pullLabelRef.current) {
+      pullLabelRef.current.textContent =
+        damped >= 56 ? "Release to refresh" : "Pull to refresh";
+    }
+  };
+
+  const onTouchEnd = () => {
+    const shouldRefresh =
+      touchStartY.current !== null &&
+      pullDistanceRef.current >= 56 &&
+      !selectedStory &&
+      !searchOpen;
+    touchStartY.current = null;
+    resetPullVisual();
+    if (shouldRefresh) void refreshFeed();
+  };
+
+  const pageKey = searchOpen
+    ? "search"
+    : selectedStory
+      ? `story-${selectedStory.id}`
+      : activeTab;
+
+  const isInitialSkeleton =
+    isRefreshing && feedMode === "sample" && stories === SAMPLE_STORIES;
+
+  return (
+    <div
+      className={`app-shell theme-${resolvedTheme} text-${preferences.textSize}`}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+    >
+      {splashPhase !== "done" && (
+        <LaunchSplash
+          leaving={splashPhase === "leaving"}
+          onSkip={() => setSplashPhase("done")}
+        />
+      )}
+
+      <header className="topbar">
+        {selectedStory || searchOpen ? (
+          <button
+            className="topbar__back"
+            onClick={() => {
+              setSelectedStory(null);
+              setSearchOpen(false);
+            }}
+            aria-label="Go back"
+          >
+            <ArrowLeft size={18} />
+            <span>Back</span>
+          </button>
+        ) : (
+          <div className="topbar__left">
+            <button
+              className="brand-wordmark"
+              onClick={() => changeTab("home")}
+              aria-label="Orbit home"
+            >
+              <OrbitLogo size={24} />
+              <span className="brand-wordmark__text">
+                <strong>Orbit</strong>
+                <small>By yashwathr</small>
+              </span>
+            </button>
+            <button
+              className="edition-chip"
+              onClick={() => setRegionSheetOpen(true)}
+              aria-label={`Change edition, currently ${preferences.region}`}
+            >
+              <span>{preferences.region}</span>
+              <ChevronDown size={13} />
+            </button>
+          </div>
+        )}
+
+        {selectedStory ? (
+          <div className="topbar__actions">
+            <button
+              className="topbar__icon"
+              onClick={() => void shareStory(selectedStory)}
+              aria-label="Share story"
+            >
+              <Share2 size={18} />
+            </button>
+            <BookmarkButton
+              saved={savedIdSet.has(selectedStory.id)}
+              onClick={() => toggleBookmark(selectedStory)}
+            />
+          </div>
+        ) : searchOpen ? (
+          <button
+            className="topbar__icon"
+            onClick={() => setSearchOpen(false)}
+            aria-label="Close search"
+          >
+            <X size={18} />
+          </button>
+        ) : (
+          <div className="topbar__actions">
+            {!online && (
+              <span className="offline-pill" title="Offline mode">
+                <WifiOff size={12} />
+                Offline
+              </span>
+            )}
+            <button
+              className="topbar__icon"
+              onClick={openSearch}
+              aria-label="Search headlines"
+            >
+              <Search size={18} />
+            </button>
+            <button
+              className={`topbar__icon ${isRefreshing ? "is-spinning" : ""}`}
+              onClick={() => void refreshFeed()}
+              aria-label="Refresh headlines"
+              disabled={isRefreshing}
+            >
+              <RefreshCw size={17} />
+            </button>
+          </div>
+        )}
+      </header>
+
+      <div
+        ref={pullIndicatorRef}
+        className={`pull-pill ${isRefreshing ? "pull-pill--active" : ""}`}
+        aria-live="polite"
+      >
+        <RefreshCw size={14} className={isRefreshing ? "is-spinning" : ""} />
+        <span ref={pullLabelRef}>
+          {isRefreshing ? "Updating feed…" : "Pull to refresh"}
+        </span>
+      </div>
+
+      <main key={pageKey} className="app-content page-enter">
+        {selectedStory ? (
+          <ArticlePage
+            story={selectedStory}
+            saved={savedIdSet.has(selectedStory.id)}
+            onBookmark={() => toggleBookmark(selectedStory)}
+            savedIdSet={savedIdSet}
+            onRelatedBookmark={toggleBookmark}
+            onShare={() => void shareStory(selectedStory)}
+            onOriginal={() => void openOriginal(selectedStory)}
+            related={stories
+              .filter(
+                (s) =>
+                  s.id !== selectedStory.id &&
+                  (s.category === selectedStory.category || true)
+              )
+              .slice(0, 5)}
+            openStory={openStory}
+          />
+        ) : searchOpen ? (
+          <SearchPage
+            query={searchQuery}
+            onQueryChange={setSearchQuery}
+            results={searchResults}
+            onOpen={openStory}
+            savedIdSet={savedIdSet}
+            onBookmark={toggleBookmark}
+            isLive={feedMode === "live"}
+          />
+        ) : activeTab === "settings" ? (
+          <SettingsPage
+            preferences={preferences}
+            onPatch={patchPreferences}
+            onRefresh={(override) => void refreshFeed(false, undefined, override)}
+            isRefreshing={isRefreshing}
+            onReminder={changeReminder}
+            onOpenRegion={() => setRegionSheetOpen(true)}
+            lastUpdated={lastUpdated}
+            live={feedMode === "live"}
+            storyCount={stories.length}
+            onToggleTopic={toggleTopic}
+            notify={notify}
+            onReset={() => {
+              if (preferences.dailyReminder && Capacitor.isNativePlatform()) {
+                void LocalNotifications.cancel({ notifications: [{ id: 74101 }] });
+              }
+              setPreferences(DEFAULT_PREFERENCES);
+              notify("Preferences reset.");
+            }}
+          />
+        ) : activeTab === "saved" ? (
+          <SavedPage
+            stories={savedArchive}
+            onOpen={openStory}
+            onBookmark={toggleBookmark}
+            onClearAll={clearSaved}
+            onDiscover={() => changeTab("discover")}
+          />
+        ) : activeTab === "discover" ? (
+          <DiscoverPage
+            stories={filteredStories}
+            activeFilter={activeFilter}
+            onFilter={handleFilterChange}
+            onOpen={openStory}
+            onBookmark={toggleBookmark}
+            savedIdSet={savedIdSet}
+            isRefreshing={isRefreshing || loadingTopic === activeFilter}
+            updated={updatedLabel(lastUpdated)}
+            onRefresh={() => void refreshFeed()}
+          />
+        ) : (
+          <HomePage
+            allCount={filteredStories.length}
+            activeFilter={activeFilter}
+            onFilter={handleFilterChange}
+            hero={heroStory}
+            latest={visibleStories}
+            savedIdSet={savedIdSet}
+            onOpen={openStory}
+            onBookmark={toggleBookmark}
+            live={feedMode === "live"}
+            online={online}
+            isLoading={
+              isInitialSkeleton ||
+              (loadingTopic === activeFilter && filteredStories.length === 0)
+            }
+            isTopicLoading={loadingTopic === activeFilter}
+            updated={updatedLabel(lastUpdated)}
+            region={preferences.region}
+            onExplore={() => changeTab("discover")}
+          />
+        )}
+      </main>
+
+      {!selectedStory && !searchOpen && (
+        <nav className="bottom-nav" aria-label="Main navigation">
+          <NavButton
+            active={activeTab === "home"}
+            label="Today"
+            icon={<House size={19} />}
+            onClick={() => changeTab("home")}
+          />
+          <NavButton
+            active={activeTab === "discover"}
+            label="Explore"
+            icon={<Compass size={19} />}
+            onClick={() => changeTab("discover")}
+          />
+          <NavButton
+            active={activeTab === "saved"}
+            label="Saved"
+            icon={<Bookmark size={19} />}
+            onClick={() => changeTab("saved")}
+            badge={savedArchive.length}
+          />
+          <NavButton
+            active={activeTab === "settings"}
+            label="Settings"
+            icon={<Settings2 size={19} />}
+            onClick={() => changeTab("settings")}
+          />
+        </nav>
+      )}
+
+      {regionSheetOpen && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose news region"
+          onClick={() => setRegionSheetOpen(false)}
+        >
+          <div className="region-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="region-sheet__header">
+              <h3>Edition</h3>
+              <button
+                className="topbar__icon"
+                onClick={() => setRegionSheetOpen(false)}
+                aria-label="Close region picker"
+              >
+                <X size={17} />
+              </button>
+            </div>
+            <div className="region-sheet__list">
+              {REGION_OPTIONS.map((region) => {
+                const selected = preferences.region === region;
+                return (
+                  <button
+                    key={region}
+                    className={`region-option ${selected ? "region-option--selected" : ""}`}
+                    onClick={() => selectRegion(region)}
+                  >
+                    <span>
+                      <MapPin size={15} />
+                      {region}
+                    </span>
+                    {selected && <Check size={16} />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="toast" role="status">
+          <Check size={15} />
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HomePage({
+  allCount,
+  activeFilter,
+  onFilter,
+  hero,
+  latest,
+  savedIdSet,
+  onOpen,
+  onBookmark,
+  live,
+  online,
+  isLoading,
+  isTopicLoading,
+  updated,
+  region,
+  onExplore,
+}: {
+  allCount: number;
+  activeFilter: FeedFilter;
+  onFilter: (filter: FeedFilter) => void;
+  hero: Story;
+  latest: Story[];
+  savedIdSet: Set<string>;
+  onOpen: (story: Story) => void;
+  onBookmark: (story: Story) => void;
+  live: boolean;
+  online: boolean;
+  isLoading: boolean;
+  isTopicLoading: boolean;
+  updated: string;
+  region: string;
+  onExplore: () => void;
+}) {
+  return (
+    <>
+      <div className="dateline-strip">
+        <span>
+          {relativeRegionDate()} · {region}
+        </span>
+        <span className="dateline-strip__right">
+          {!online && <strong className="offline-tag">Offline · </strong>}
+          {live ? `${allCount} stories` : "Sample"} · {updated}
+        </span>
+      </div>
+
+      <CategoryTabs value={activeFilter} onChange={onFilter} />
+
+      {isLoading ? (
+        <SkeletonFeed />
+      ) : (
+        <>
+          <LeadStory
+            story={hero}
+            saved={savedIdSet.has(hero.id)}
+            onOpen={onOpen}
+            onBookmark={onBookmark}
+          />
+
+          <section className="wire-section">
+            <div className="wire-header">
+              <h2>
+                {activeFilter === "For you" ? "Latest headlines" : activeFilter}
+              </h2>
+              {isTopicLoading ? (
+                <span className="wire-loading">Loading more…</span>
+              ) : (
+                <button className="wire-link" onClick={onExplore}>
+                  All ({allCount}) <ArrowRight size={14} />
+                </button>
+              )}
+            </div>
+
+            {latest.length ? (
+              <div className="story-list">
+                {latest.slice(0, 24).map((story) => (
+                  <StoryRow
+                    key={story.id}
+                    story={story}
+                    saved={savedIdSet.has(story.id)}
+                    onOpen={onOpen}
+                    onBookmark={onBookmark}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="filter-empty">
+                No stories in {activeFilter} yet. Pull down to refresh.
+              </div>
+            )}
+
+            {latest.length > 24 && (
+              <button className="see-more-btn" onClick={onExplore}>
+                Browse all {allCount} stories in Explore <ArrowRight size={15} />
+              </button>
+            )}
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+function DiscoverPage({
+  stories,
+  activeFilter,
+  onFilter,
+  onOpen,
+  onBookmark,
+  savedIdSet,
+  isRefreshing,
+  updated,
+  onRefresh,
+}: {
+  stories: Story[];
+  activeFilter: FeedFilter;
+  onFilter: (filter: FeedFilter) => void;
+  onOpen: (story: Story) => void;
+  onBookmark: (story: Story) => void;
+  savedIdSet: Set<string>;
+  isRefreshing: boolean;
+  updated: string;
+  onRefresh: () => void;
+}) {
+  return (
+    <section className="secondary-page">
+      <div className="page-header">
+        <div>
+          <h1>Explore</h1>
+          <p>{stories.length} stories · {updated}</p>
+        </div>
+        <button onClick={onRefresh} className="refresh-chip" disabled={isRefreshing}>
+          <RefreshCw size={13} className={isRefreshing ? "is-spinning" : ""} />
+          Refresh
+        </button>
+      </div>
+
+      <CategoryTabs value={activeFilter} onChange={onFilter} />
+
+      {isRefreshing && stories.length === 0 ? (
+        <SkeletonFeed />
+      ) : stories.length ? (
+        <div className="story-list">
+          {stories.map((story) => (
+            <StoryRow
+              key={story.id}
+              story={story}
+              saved={savedIdSet.has(story.id)}
+              onOpen={onOpen}
+              onBookmark={onBookmark}
+            />
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          title="No stories here yet"
+          description="Try another category or tap Refresh to fetch the latest headlines."
+        />
+      )}
+    </section>
+  );
+}
+
+function SavedPage({
+  stories,
+  onOpen,
+  onBookmark,
+  onClearAll,
+  onDiscover,
+}: {
+  stories: Story[];
+  onOpen: (story: Story) => void;
+  onBookmark: (story: Story) => void;
+  onClearAll: () => void;
+  onDiscover: () => void;
+}) {
+  return (
+    <section className="secondary-page">
+      <div className="page-header">
+        <div>
+          <h1>Saved</h1>
+          <p>
+            {stories.length
+              ? `${stories.length} ${stories.length === 1 ? "story" : "stories"} stored offline`
+              : "Bookmarked stories stay available offline"}
+          </p>
+        </div>
+        {stories.length > 0 && (
+          <button className="clear-link" onClick={onClearAll}>
+            Clear all
+          </button>
+        )}
+      </div>
+
+      {stories.length ? (
+        <div className="story-list">
+          {stories.map((story) => (
+            <StoryRow
+              key={story.id}
+              story={story}
+              saved
+              onOpen={onOpen}
+              onBookmark={onBookmark}
+            />
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          title="Nothing saved yet"
+          description="Tap the bookmark icon on any article to read it later offline."
+          action={
+            <button className="primary-btn" onClick={onDiscover}>
+              Browse headlines <ArrowRight size={15} />
+            </button>
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+function SearchPage({
+  query,
+  onQueryChange,
+  results,
+  onOpen,
+  savedIdSet,
+  onBookmark,
+  isLive,
+}: {
+  query: string;
+  onQueryChange: (query: string) => void;
+  results: Story[];
+  onOpen: (story: Story) => void;
+  savedIdSet: Set<string>;
+  onBookmark: (story: Story) => void;
+  isLive: boolean;
+}) {
+  return (
+    <section className="secondary-page">
+      <div className="search-box">
+        <Search size={17} />
+        <input
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder="Search headlines, India, tech, publishers…"
+          aria-label="Search headlines, topics, and publishers"
+          autoFocus
+        />
+        {query && (
+          <button onClick={() => onQueryChange("")} aria-label="Clear search">
+            <X size={16} />
+          </button>
+        )}
+      </div>
+
+      <div className="search-subline">
+        <span>
+          {query
+            ? `${results.length} result${results.length === 1 ? "" : "s"}`
+            : "Suggested topics"}
+        </span>
+        <span>{isLive ? "Live + Saved" : "Sample"}</span>
+      </div>
+
+      {!query ? (
+        <div className="suggestion-chips">
+          {QUICK_SEARCH_TOPICS.map((topic) => (
+            <button
+              key={topic}
+              className="suggestion-chip"
+              onClick={() => onQueryChange(topic)}
+            >
+              {topic}
+            </button>
+          ))}
+        </div>
+      ) : results.length ? (
+        <div className="story-list">
+          {results.map((story) => (
+            <StoryRow
+              key={story.id}
+              story={story}
+              saved={savedIdSet.has(story.id)}
+              onOpen={onOpen}
+              onBookmark={onBookmark}
+            />
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          title="No matches found"
+          description="Try a shorter keyword or refresh the feed for newer stories."
+        />
+      )}
+    </section>
+  );
+}
+
+function ArticlePage({
+  story,
+  saved,
+  onBookmark,
+  onShare,
+  onOriginal,
+  related,
+  openStory,
+  savedIdSet,
+  onRelatedBookmark,
+}: {
+  story: Story;
+  saved: boolean;
+  onBookmark: () => void;
+  onShare: () => void;
+  onOriginal: () => void;
+  related: Story[];
+  openStory: (story: Story) => void;
+  savedIdSet: Set<string>;
+  onRelatedBookmark: (story: Story) => void;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const [extractedBody, setExtractedBody] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+    setExtractedBody(null);
+
+    const existingLen = (story.content || story.summary || "").length;
+    if (existingLen >= 420 || !Capacitor.isNativePlatform()) return;
+
+    let cancelled = false;
+    setExtracting(true);
+    void fetchArticleExcerpt(story.url)
+      .then((text) => {
+        if (!cancelled && text) setExtractedBody(text);
+      })
+      .finally(() => {
+        if (!cancelled) setExtracting(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [story]);
+
+  const showImage = Boolean(story.hasRealImage && story.image && !imgFailed);
+  const bodyParagraphs = useMemo(() => {
+    const raw = extractedBody || story.content || "";
+    if (!raw) return [];
+    return raw
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0 && p !== story.summary);
+  }, [extractedBody, story.content, story.summary]);
+
+  return (
+    <article className="article-page">
+      <div className="article-meta">
+        <span className="story-cat">{story.category}</span>
+        <span>·</span>
+        <span className="story-source">{story.source}</span>
+        <span>·</span>
+        <span>{ageLabel(story.publishedAt)}</span>
+        <span>·</span>
+        <span>{story.readMinutes} min</span>
+      </div>
+
+      <h1 className="article-title">{story.title}</h1>
+      {story.author && <p className="article-author">By {story.author}</p>}
+
+      {showImage && (
+        <figure className="article-figure">
+          <img
+            src={story.image}
+            alt=""
+            className="article-image"
+            decoding="async"
+            onError={() => setImgFailed(true)}
+          />
+        </figure>
+      )}
+
+      <div className="article-body">
+        <p className="article-standfirst">{story.summary}</p>
+        {extracting && bodyParagraphs.length === 0 && (
+          <p className="article-loading">Loading article excerpt…</p>
+        )}
+        {bodyParagraphs.map((para, index) => (
+          <p key={index} className="article-para">
+            {para}
+          </p>
+        ))}
+      </div>
+
+      {story.relatedSources && story.relatedSources.length > 0 && (
+        <div className="outlet-chips">
+          <span className="outlet-chips__label">Also reporting:</span>
+          {story.relatedSources.map((outlet) => (
+            <span key={outlet} className="outlet-chip">
+              {outlet}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="article-actions">
+        <button className="read-original-btn" onClick={onOriginal}>
+          <span>Read full story on {story.source}</span>
+          <ArrowUpRight size={17} />
+        </button>
+        <div className="article-secondary-actions">
+          <button
+            className={`article-action ${saved ? "article-action--saved" : ""}`}
+            onClick={onBookmark}
+          >
+            {saved ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
+            <span>{saved ? "Saved" : "Save"}</span>
+          </button>
+          <button className="article-action" onClick={onShare}>
+            <Share2 size={16} />
+            <span>Share</span>
+          </button>
+        </div>
+      </div>
+
+      {related.length > 0 && (
+        <section className="article-related">
+          <h2 className="article-related__heading">More in this edition</h2>
+          <div className="story-list">
+            {related.map((item) => (
+              <StoryRow
+                key={item.id}
+                story={item}
+                saved={savedIdSet.has(item.id)}
+                onOpen={openStory}
+                onBookmark={onRelatedBookmark}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+    </article>
+  );
+}
+
+function SettingsPage({
+  preferences,
+  onPatch,
+  onRefresh,
+  isRefreshing,
+  onReminder,
+  onOpenRegion,
+  lastUpdated,
+  live,
+  storyCount,
+  onToggleTopic,
+  notify,
+  onReset,
+}: {
+  preferences: Preferences;
+  onPatch: (next: Partial<Preferences>) => void;
+  onRefresh: (override?: Pick<Preferences, "newsApiProvider" | "newsApiKey">) => void;
+  isRefreshing: boolean;
+  onReminder: (enabled: boolean) => void;
+  onOpenRegion: () => void;
+  lastUpdated: number | null;
+  live: boolean;
+  storyCount: number;
+  onToggleTopic: (topic: StoryCategory) => void;
+  notify: (msg: string) => void;
+  onReset: () => void;
+}) {
+  const [providerDraft, setProviderDraft] = useState<NewsApiProvider>(
+    preferences.newsApiProvider
+  );
+  const [keyDraft, setKeyDraft] = useState(preferences.newsApiKey);
+
+  useEffect(() => {
+    setProviderDraft(preferences.newsApiProvider);
+    setKeyDraft(preferences.newsApiKey);
+  }, [preferences.newsApiProvider, preferences.newsApiKey]);
+
+  const saveApiSettings = () => {
+    const cleanedKey = keyDraft.trim();
+    const nextProvider = cleanedKey ? (providerDraft === "none" ? "gnews" : providerDraft) : "none";
+    onPatch({ newsApiProvider: nextProvider, newsApiKey: cleanedKey });
+    notify(cleanedKey ? "API key saved. Refreshing feed…" : "API key cleared.");
+    onRefresh({ newsApiProvider: nextProvider, newsApiKey: cleanedKey });
+  };
+
+  return (
+    <section className="secondary-page settings-page">
+      <div className="page-header">
+        <div>
+          <h1>Settings</h1>
+          <p>Edition, news sources, and reading preferences</p>
+        </div>
+      </div>
+
+      <section className="settings-group">
+        <h2 className="settings-label">Edition & Feed</h2>
+        <div className="settings-card">
+          <button className="setting-row setting-row--button" onClick={onOpenRegion}>
+            <span className="setting-row__copy">
+              <strong>Region</strong>
+              <small>Prioritize local headlines for your country or region</small>
+            </span>
+            <span className="setting-row__value">
+              {preferences.region}
+              <ChevronDown size={14} />
+            </span>
+          </button>
+
+          <div className="setting-row">
+            <span className="setting-row__copy">
+              <strong>Hourly auto-refresh</strong>
+              <small>Update stories automatically while active</small>
+            </span>
+            <Toggle
+              checked={preferences.hourlyRefresh}
+              onChange={(hourlyRefresh) => onPatch({ hourlyRefresh })}
+              label="Hourly news refresh"
+            />
+          </div>
+
+          <button
+            className="sync-row"
+            onClick={() => onRefresh()}
+            disabled={isRefreshing}
+          >
+            <span className="sync-row__copy">
+              <span>
+                {live ? `Live (${storyCount} stories)` : "Sample edition"}
+              </span>
+              <small>{updatedLabel(lastUpdated)}</small>
+            </span>
+            <span className="sync-row__action">
+              {isRefreshing ? "Syncing…" : "Refresh now"}
+              <RefreshCw size={13} className={isRefreshing ? "is-spinning" : ""} />
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-label">Optional Free News API Key</h2>
+        <p className="settings-helper">
+          Orbit already pulls India, Tech, and World news free without a key (The Hindu, Indian Express, TechCrunch, Hacker News, Dev.to, BBC). Optionally add a free GNews or NewsData.io key for extra coverage.
+        </p>
+        <div className="settings-card settings-card--padded">
+          <div className="api-provider-row">
+            <button
+              className={`api-pill ${providerDraft === "none" ? "api-pill--active" : ""}`}
+              onClick={() => setProviderDraft("none")}
+            >
+              Built-in Free
+            </button>
+            <button
+              className={`api-pill ${providerDraft === "gnews" ? "api-pill--active" : ""}`}
+              onClick={() => setProviderDraft("gnews")}
+            >
+              GNews
+            </button>
+            <button
+              className={`api-pill ${providerDraft === "newsdata" ? "api-pill--active" : ""}`}
+              onClick={() => setProviderDraft("newsdata")}
+            >
+              NewsData.io
+            </button>
+          </div>
+          {providerDraft !== "none" && (
+            <div className="api-key-input-wrap">
+              <KeyRound size={15} />
+              <input
+                type="password"
+                value={keyDraft}
+                onChange={(e) => setKeyDraft(e.target.value)}
+                placeholder={`Paste ${providerDraft === "gnews" ? "GNews" : "NewsData.io"} API key`}
+                aria-label="News API key"
+              />
+            </div>
+          )}
+          <div className="api-actions">
+            <button className="primary-btn primary-btn--sm" onClick={saveApiSettings}>
+              {providerDraft === "none" ? "Use Built-in Feeds" : "Save & Sync"}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-label">For You Topics</h2>
+        <div className="topic-grid">
+          {STORY_CATEGORIES.map((topic) => {
+            const selected = preferences.followedTopics.includes(topic);
+            return (
+              <button
+                key={topic}
+                className={`topic-option ${selected ? "topic-option--selected" : ""}`}
+                onClick={() => onToggleTopic(topic)}
+                aria-pressed={selected}
+              >
+                <span>{topic}</span>
+                {selected && <Check size={14} />}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-label">Appearance & Alerts</h2>
+        <div className="settings-card">
+          <div className="appearance-row">
+            <span className="setting-row__copy">
+              <strong>Theme</strong>
+              <small>Match system, pitch black, or paper</small>
+            </span>
+            <div className="appearance-control" role="group" aria-label="Color theme">
+              <button
+                className={
+                  preferences.theme === "system"
+                    ? "appearance-option appearance-option--active"
+                    : "appearance-option"
+                }
+                onClick={() => onPatch({ theme: "system" })}
+                aria-pressed={preferences.theme === "system"}
+              >
+                <Smartphone size={13} />
+                System
+              </button>
+              <button
+                className={
+                  preferences.theme === "midnight"
+                    ? "appearance-option appearance-option--active"
+                    : "appearance-option"
+                }
+                onClick={() => onPatch({ theme: "midnight" })}
+                aria-pressed={preferences.theme === "midnight"}
+              >
+                <Moon size={13} />
+                Black
+              </button>
+              <button
+                className={
+                  preferences.theme === "paper"
+                    ? "appearance-option appearance-option--active"
+                    : "appearance-option"
+                }
+                onClick={() => onPatch({ theme: "paper" })}
+                aria-pressed={preferences.theme === "paper"}
+              >
+                <Sun size={13} />
+                Paper
+              </button>
+            </div>
+          </div>
+
+          <div className="appearance-row">
+            <span className="setting-row__copy">
+              <strong>Text size</strong>
+              <small>Headline and summary size</small>
+            </span>
+            <div className="text-size-control" role="group" aria-label="Reading text size">
+              <button
+                onClick={() => onPatch({ textSize: "compact" })}
+                className={preferences.textSize === "compact" ? "text-size--active" : ""}
+                aria-label="Compact text"
+              >
+                A
+              </button>
+              <button
+                onClick={() => onPatch({ textSize: "standard" })}
+                className={preferences.textSize === "standard" ? "text-size--active" : ""}
+                aria-label="Standard text"
+              >
+                A
+              </button>
+              <button
+                onClick={() => onPatch({ textSize: "relaxed" })}
+                className={preferences.textSize === "relaxed" ? "text-size--active" : ""}
+                aria-label="Larger text"
+              >
+                A
+              </button>
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <span className="setting-row__copy">
+              <strong>Daily reminder</strong>
+              <small>Morning notification on Android</small>
+            </span>
+            <Toggle
+              checked={preferences.dailyReminder}
+              onChange={(enabled) => void onReminder(enabled)}
+              label="Daily briefing reminder"
+            />
+          </div>
+          {preferences.dailyReminder && (
+            <label className="reminder-time-row">
+              <span>
+                <Clock3 size={14} />
+                Reminder time
+              </span>
+              <input
+                type="time"
+                value={preferences.reminderTime}
+                onChange={(event) => onPatch({ reminderTime: event.target.value })}
+              />
+            </label>
+          )}
+        </div>
+      </section>
+
+      <div className="settings-footer">
+        <button className="reset-button" onClick={onReset}>
+          <RotateCcw size={14} />
+          Reset preferences
+        </button>
+      </div>
+
+      <UpdateSection />
+
+      <div className="about-footer">
+        <p className="about-credit">
+          By{" "}
+          <a
+            href="https://github.com/yashwathr"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="about-link"
+          >
+            yashwathr
+          </a>
+        </p>
+        <p className="about-version">Orbit News v2.0.0</p>
+      </div>
+    </section>
+  );
+}
+
+const GITHUB_OWNER = "yashwathr";
+const GITHUB_REPO = "OrbitNews";
+const CURRENT_VERSION = "2.0.0";
+
+interface GitHubReleaseResponse {
+  tag_name?: string;
+  name?: string;
+  body?: string;
+  html_url?: string;
+  assets?: Array<{
+    name?: string;
+    browser_download_url?: string;
+    content_type?: string;
+  }>;
+}
+
+function isNewerVersion(remoteTag: string, current: string): boolean {
+  const parse = (v: string) =>
+    v
+      .replace(/^v/i, "")
+      .split(".")
+      .map((n) => Number.parseInt(n, 10) || 0);
+  const r = parse(remoteTag);
+  const c = parse(current);
+  const len = Math.max(r.length, c.length);
+  for (let i = 0; i < len; i += 1) {
+    const rv = r[i] ?? 0;
+    const cv = c[i] ?? 0;
+    if (rv > cv) return true;
+    if (rv < cv) return false;
+  }
+  return false;
+}
+
+async function fetchGitHubJson<T>(url: string): Promise<T> {
+  if (Capacitor.isNativePlatform()) {
+    const res = await CapacitorHttp.get({
+      url,
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "OrbitNews/2.0.0",
+      },
+      connectTimeout: 9_000,
+      readTimeout: 9_000,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`GitHub returned ${res.status}`);
+    }
+    return (typeof res.data === "string" ? JSON.parse(res.data) : res.data) as T;
+  }
+  const res = await fetch(url, {
+    cache: "no-store",
+    headers: { Accept: "application/vnd.github+json" },
+  });
+  if (!res.ok) throw new Error(`GitHub returned ${res.status}`);
+  return (await res.json()) as T;
+}
+
+function UpdateSection() {
+  const [checking, setChecking] = useState(false);
+  const [latest, setLatest] = useState<{
+    tag: string;
+    name: string;
+    body: string;
+    apkUrl: string;
+    htmlUrl: string;
+  } | null>(null);
+  const [error, setError] = useState("");
+  const [hasChecked, setHasChecked] = useState(false);
+
+  const checkForUpdate = useCallback(async () => {
+    setChecking(true);
+    setError("");
+    try {
+      let data: GitHubReleaseResponse;
+      try {
+        data = await fetchGitHubJson<GitHubReleaseResponse>(
+          `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`
+        );
+      } catch {
+        const list = await fetchGitHubJson<GitHubReleaseResponse[]>(
+          `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=1`
+        );
+        if (!Array.isArray(list) || list.length === 0) {
+          throw new Error("No releases found");
+        }
+        data = list[0];
+      }
+
+      const tag = data.tag_name ?? CURRENT_VERSION;
+      const apkAsset = data.assets?.find(
+        (a) =>
+          a.name?.toLowerCase().endsWith(".apk") ||
+          a.content_type === "application/vnd.android.package-archive"
+      );
+      const fallbackApkUrl = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/${encodeURIComponent(
+        tag
+      )}/Orbit.News.apk`;
+      setLatest({
+        tag,
+        name: data.name || tag,
+        body: data.body || "",
+        apkUrl: apkAsset?.browser_download_url ?? fallbackApkUrl,
+        htmlUrl:
+          data.html_url ??
+          `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`,
+      });
+      setHasChecked(true);
+    } catch {
+      setError("Couldn't reach GitHub releases. Tap below to open releases directly.");
+      setHasChecked(true);
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkForUpdate();
+  }, [checkForUpdate]);
+
+  const hasUpdate = latest != null && isNewerVersion(latest.tag, CURRENT_VERSION);
+
+  const openUrl = useCallback(async (url: string) => {
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await Browser.open({ url });
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    } catch {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }, []);
+
+  const downloadLatestApk = () => {
+    const targetUrl =
+      latest?.apkUrl ??
+      `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+    void openUrl(targetUrl);
+  };
+
+  return (
+    <section className="settings-group">
+      <h2 className="settings-label">App Updates & Downloads</h2>
+      <div className="settings-card settings-card--padded">
+        <div className="update-current">
+          <span>Installed version</span>
+          <strong>v{CURRENT_VERSION}</strong>
+        </div>
+
+        {hasChecked && latest && hasUpdate && (
+          <div className="update-result update-result--new">
+            <p className="update-new-tag">
+              New version available: <strong>{latest.tag}</strong>
+            </p>
+            {latest.body && (
+              <p className="update-notes">
+                {latest.body.length > 200
+                  ? `${latest.body.slice(0, 200).replace(/\s+\S*$/, "")}…`
+                  : latest.body}
+              </p>
+            )}
+            <button
+              className="primary-btn primary-btn--full"
+              onClick={downloadLatestApk}
+            >
+              <Download size={15} />
+              Download APK ({latest.tag})
+            </button>
+          </div>
+        )}
+
+        {hasChecked && latest && !hasUpdate && (
+          <div className="update-result">
+            <p className="update-uptodate">
+              You're up to date (latest release: {latest.tag})
+            </p>
+            <button
+              className="primary-btn primary-btn--full"
+              onClick={downloadLatestApk}
+            >
+              <Download size={15} />
+              Download APK ({latest.tag})
+            </button>
+          </div>
+        )}
+
+        {(!hasChecked || (!latest && !checking)) && (
+          <button
+            className="primary-btn primary-btn--full"
+            onClick={downloadLatestApk}
+          >
+            <Download size={15} />
+            Open GitHub APK Downloads
+          </button>
+        )}
+
+        <button
+          className="update-github-link"
+          onClick={() => void checkForUpdate()}
+          disabled={checking}
+        >
+          {checking ? (
+            <>
+              <RefreshCw size={14} className="is-spinning" />
+              Checking GitHub…
+            </>
+          ) : (
+            <>
+              <RefreshCw size={14} />
+              Check GitHub for updates
+            </>
+          )}
+        </button>
+
+        {error && <p className="update-error">{error}</p>}
+
+        <div>
+          <button
+            className="update-github-link"
+            onClick={() =>
+              void openUrl(
+                `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`
+              )
+            }
+          >
+            <GithubIcon size={14} />
+            View all releases on GitHub
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function GithubIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+      <path d="M9 18c-4.51 2-5-2-7-2" />
+    </svg>
+  );
+}
+
+export default App;
