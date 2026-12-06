@@ -1,13 +1,22 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
-import type { NewsApiProvider, Preferences, Story, StoryCategory } from "../types";
+import type {
+  NewsApiProvider,
+  Preferences,
+  ReadingRitualState,
+  Story,
+  StoryCategory,
+} from "../types";
 
 export const HOUR_MS = 60 * 60 * 1000;
-export const FEED_CACHE_KEY = "orbit.feed.v4";
+export const FEED_CACHE_KEY = "orbit.feed.v5";
 export const PREFERENCES_KEY = "orbit.preferences.v2";
 export const BOOKMARKS_KEY = "orbit.bookmarks.v1";
+export const RITUAL_STORAGE_KEY = "orbit.ritual.v1";
+export const DAILY_RITUAL_GOAL = 5;
 
 export const CATEGORIES: Array<"For you" | StoryCategory> = [
   "For you",
+  "Mangalore",
   "India",
   "Technology",
   "World",
@@ -18,6 +27,7 @@ export const CATEGORIES: Array<"For you" | StoryCategory> = [
 ];
 
 export const STORY_CATEGORIES: StoryCategory[] = [
+  "Mangalore",
   "India",
   "Technology",
   "World",
@@ -29,6 +39,7 @@ export const STORY_CATEGORIES: StoryCategory[] = [
 
 export const REGION_OPTIONS = [
   "India",
+  "Mangalore, Karnataka",
   "Global",
   "United States",
   "United Kingdom",
@@ -43,6 +54,7 @@ export const REGION_FEEDS: Record<
   { hl: string; gl: string; ceid: string; countryCode: string }
 > = {
   India: { hl: "en-IN", gl: "IN", ceid: "IN:en", countryCode: "in" },
+  "Mangalore, Karnataka": { hl: "en-IN", gl: "IN", ceid: "IN:en", countryCode: "in" },
   Global: { hl: "en-US", gl: "US", ceid: "US:en", countryCode: "" },
   "United States": { hl: "en-US", gl: "US", ceid: "US:en", countryCode: "us" },
   "United Kingdom": { hl: "en-GB", gl: "GB", ceid: "GB:en", countryCode: "gb" },
@@ -53,6 +65,7 @@ export const REGION_FEEDS: Record<
 };
 
 export const GOOGLE_TOPIC_CODES: Record<StoryCategory, string> = {
+  Mangalore: "NATION",
   India: "NATION",
   Technology: "TECHNOLOGY",
   World: "WORLD",
@@ -63,6 +76,10 @@ export const GOOGLE_TOPIC_CODES: Record<StoryCategory, string> = {
 };
 
 const PEXELS_BASES: Record<StoryCategory, string[]> = {
+  Mangalore: [
+    "https://images.pexels.com/photos/11682403/pexels-photo-11682403.jpeg",
+    "https://images.pexels.com/photos/11266073/pexels-photo-11266073.jpeg",
+  ],
   India: [
     "https://images.pexels.com/photos/11682403/pexels-photo-11682403.jpeg",
     "https://images.pexels.com/photos/11266073/pexels-photo-11266073.jpeg",
@@ -111,7 +128,16 @@ export const DEFAULT_PREFERENCES: Preferences = {
   reminderTime: "08:00",
   theme: "system",
   textSize: "standard",
-  followedTopics: ["India", "Technology", "World", "Business", "Science"],
+  blurEffects: true,
+  hapticsEnabled: true,
+  followedTopics: [
+    "Mangalore",
+    "India",
+    "Technology",
+    "World",
+    "Business",
+    "Science",
+  ],
   newsApiProvider: "none",
   newsApiKey: "",
 };
@@ -248,6 +274,13 @@ export function categoryFromHeadline(
   fallback?: StoryCategory
 ): StoryCategory {
   const content = title.toLowerCase();
+  if (
+    /\b(mangalore|mangaluru|m'luru|udupi|dakshina kannada|kundapur|bantwal|puttur|karkala|sullia|belthangady|moodbidri|mulki|surathkal|bajpe|karavali|manipal|konkani|tulu|daijiworld)\b/.test(
+      content
+    )
+  ) {
+    return "Mangalore";
+  }
   if (
     /\b(ai|artificial intelligence|llm|openai|anthropic|nvidia|semiconductor|chip|gpu|software|cybersecurity|startup|tech|apple|google|microsoft|meta|linux|android|iphone|robot|quantum|cloud|developer|programming|github|server|app)\b/.test(
       content
@@ -695,6 +728,124 @@ async function fetchRssSource(
   return parseXmlFeed(xml, sourceName, forcedCategory);
 }
 
+const MANGALORE_REGEX =
+  /\b(mangalore|mangaluru|m'luru|udupi|dakshina kannada|dk\b|kundapur|bantwal|puttur|karkala|sullia|belthangady|moodbidri|mulki|surathkal|bajpe|karavali|manipal|shiradi|padil|urwa|bondel|uppinangady|vittal)\b/i;
+
+function parseDaijiworldHtml(html: string): Story[] {
+  if (!html || !html.includes("newsDisplay")) return [];
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const links = Array.from(
+    doc.querySelectorAll('a[href*="newsDisplay?newsID="]')
+  );
+  const seenUrls = new Set<string>();
+  const mangaloreFirst: Story[] = [];
+  const karnatakaRest: Story[] = [];
+
+  for (let i = 0; i < links.length; i += 1) {
+    const linkEl = links[i];
+    const href = linkEl.getAttribute("href")?.trim();
+    const title = cleanText(linkEl.textContent);
+    if (!href || !title || title.length < 18) continue;
+
+    const fullUrl = href.startsWith("http")
+      ? href
+      : `https://www.daijiworld.com/${href.replace(/^\/+/, "").replace(/^news\//, "news/")}`;
+    const canonicalUrl = fullUrl.includes("/news/newsDisplay")
+      ? fullUrl
+      : fullUrl.replace("daijiworld.com/newsDisplay", "daijiworld.com/news/newsDisplay");
+    if (seenUrls.has(canonicalUrl)) continue;
+    seenUrls.add(canonicalUrl);
+
+    const card = linkEl.closest("li") ?? linkEl.parentElement?.parentElement;
+    const imgEl = card?.querySelector("img");
+    const rawImg =
+      imgEl?.getAttribute("src") ?? imgEl?.getAttribute("data-src") ?? undefined;
+    const candidateImage = isValidArticleImage(rawImg) ? rawImg : undefined;
+
+    const dateText = cleanText(
+      card?.querySelector(".post-tags, .fa-calendar")?.parentElement?.textContent ??
+        card?.textContent?.match(
+          /(Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+[A-Za-z]{3}\s+\d{1,2}\s+\d{4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)?)?/i
+        )?.[0] ??
+        ""
+    );
+    const parsedTime = dateText ? new Date(dateText).getTime() : Number.NaN;
+    const isMangaloreSpecific = MANGALORE_REGEX.test(title);
+    const category: StoryCategory = "Mangalore";
+    const fallback = fallbackImages(category, mangaloreFirst.length + karnatakaRest.length);
+
+    const story: Story = {
+      id: hashId(`daijiworld|${canonicalUrl}`),
+      title,
+      summary: isMangaloreSpecific
+        ? `${title} — Coastal Karnataka & Mangaluru report from Daijiworld.`
+        : `${title} — Karnataka regional report from Daijiworld.`,
+      category,
+      source: "Daijiworld",
+      image: candidateImage ? normalizeImageUrl(candidateImage) : fallback.image,
+      thumbImage: candidateImage
+        ? normalizeImageUrl(candidateImage)
+        : fallback.thumbImage,
+      hasRealImage: Boolean(candidateImage),
+      publishedAt: Number.isFinite(parsedTime)
+        ? new Date(parsedTime).toISOString()
+        : new Date(Date.now() - i * 18 * 60_000).toISOString(),
+      url: canonicalUrl,
+      readMinutes: 3,
+    };
+
+    if (isMangaloreSpecific) mangaloreFirst.push(story);
+    else karnatakaRest.push(story);
+
+    if (mangaloreFirst.length + karnatakaRest.length >= 20) break;
+  }
+
+  return [...mangaloreFirst, ...karnatakaRest];
+}
+
+async function fetchDaijiworldMangalore(): Promise<Story[]> {
+  const targetUrl = "https://www.daijiworld.com/news/default?nSection=kar&cnt=4";
+  try {
+    const html = Capacitor.isNativePlatform()
+      ? await httpGetText(targetUrl, 10_000)
+      : await httpGetText(
+          `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+          10_000
+        );
+    const stories = parseDaijiworldHtml(html);
+    if (stories.length > 0) return stories;
+  } catch {
+    // Fall back to Google News RSS for Daijiworld below
+  }
+
+  return fetchRssSource(
+    "https://news.google.com/rss/search?q=Mangalore+OR+Mangaluru+site:daijiworld.com&hl=en-IN&gl=IN&ceid=IN:en",
+    "Daijiworld",
+    "Mangalore"
+  );
+}
+
+async function fetchMangaloreKarnatakaSources(): Promise<Story[][]> {
+  const results = await Promise.allSettled([
+    fetchDaijiworldMangalore(),
+    fetchRssSource(
+      "https://news.google.com/rss/search?q=(Mangalore+OR+Mangaluru+OR+Udupi+OR+%22Dakshina+Kannada%22)+Karnataka&hl=en-IN&gl=IN&ceid=IN:en",
+      undefined,
+      "Mangalore"
+    ),
+    fetchRssSource(
+      "https://www.thehindu.com/news/national/karnataka/feeder/default.rss",
+      "The Hindu Karnataka",
+      "Mangalore"
+    ),
+  ]);
+
+  return results
+    .filter((r): r is PromiseFulfilledResult<Story[]> => r.status === "fulfilled")
+    .map((r) => r.value)
+    .filter((arr) => arr.length > 0);
+}
+
 // Free, zero-auth CORS-enabled Tech & Science JSON APIs
 async function fetchHackerNewsTech(limit = 10): Promise<Story[]> {
   const ids = await httpGetJson<number[]>(
@@ -858,6 +1009,7 @@ async function fetchWithUserApiKey(
 
   if (provider === "gnews") {
     const catMap: Record<StoryCategory, string> = {
+      Mangalore: "nation",
       India: "nation",
       Technology: "technology",
       World: "world",
@@ -934,6 +1086,7 @@ async function fetchWithUserApiKey(
 
   if (provider === "newsdata") {
     const catMap: Record<StoryCategory, string> = {
+      Mangalore: "top",
       India: "top",
       Technology: "technology",
       World: "world",
@@ -1077,6 +1230,10 @@ export async function fetchTopicFeed(
   }
 
   switch (category) {
+    case "Mangalore": {
+      const mangaloreBuckets = await fetchMangaloreKarnatakaSources();
+      return deduplicateAndInterleave(mangaloreBuckets);
+    }
     case "India":
       tasks.push(
         fetchRssSource(
@@ -1107,7 +1264,7 @@ export async function fetchTopicFeed(
       );
       break;
     case "Business":
-      if (region === "India") {
+      if (region === "India" || region === "Mangalore, Karnataka") {
         tasks.push(
           fetchRssSource(
             "https://www.thehindu.com/business/feeder/default.rss",
@@ -1191,8 +1348,28 @@ export async function fetchComprehensiveFeed(
     );
   }
 
+  // Mangalore, Karnataka local sources (Daijiworld + Coastal Karnataka + The Hindu Karnataka)
+  if (region === "Mangalore, Karnataka") {
+    tasks.push(
+      fetchDaijiworldMangalore(),
+      fetchRssSource(
+        "https://news.google.com/rss/search?q=(Mangalore+OR+Mangaluru+OR+Udupi+OR+%22Dakshina+Kannada%22)+Karnataka&hl=en-IN&gl=IN&ceid=IN:en",
+        undefined,
+        "Mangalore"
+      ),
+      fetchRssSource(
+        "https://www.thehindu.com/news/national/karnataka/feeder/default.rss",
+        "The Hindu Karnataka",
+        "Mangalore"
+      )
+    );
+  } else {
+    // Still pull Daijiworld Mangalore stories so the Mangalore tab is always populated
+    tasks.push(fetchDaijiworldMangalore());
+  }
+
   // Regional & India news
-  if (region === "India") {
+  if (region === "India" || region === "Mangalore, Karnataka") {
     tasks.push(
       fetchRssSource(
         "https://www.thehindu.com/news/national/feeder/default.rss",
@@ -1239,10 +1416,12 @@ export async function fetchComprehensiveFeed(
     ),
     fetchRssSource(googleNewsRssUrl(region, "WORLD"), undefined, "World"),
     fetchRssSource(
-      region === "India"
+      region === "India" || region === "Mangalore, Karnataka"
         ? "https://www.thehindu.com/business/feeder/default.rss"
         : "https://feeds.bbci.co.uk/news/business/rss.xml",
-      region === "India" ? "The Hindu Business" : "BBC Business",
+      region === "India" || region === "Mangalore, Karnataka"
+        ? "The Hindu Business"
+        : "BBC Business",
       "Business"
     ),
     fetchSpaceflightScience(8),
@@ -1324,6 +1503,7 @@ export async function fetchArticleExcerpt(url: string): Promise<string | null> {
 
     // Target dedicated article body containers rather than falling back to doc.body
     const bodySelectors = [
+      "#Desc",
       '[itemprop="articleBody"]',
       ".articlebodycontent",
       ".story-details",
@@ -1406,3 +1586,87 @@ export function nextReminderDate(time: string): Date {
   if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
   return next;
 }
+
+export function localDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function yesterdayDateKey(date = new Date()): string {
+  const y = new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1);
+  return localDateKey(y);
+}
+
+export function createDefaultRitual(date = new Date()): ReadingRitualState {
+  return {
+    todayDate: localDateKey(date),
+    readIdsToday: [],
+    currentStreak: 0,
+    longestStreak: 0,
+    lastCompletedDate: null,
+    totalArticlesRead: 0,
+  };
+}
+
+export function normalizeReadingRitual(
+  raw: ReadingRitualState,
+  now = new Date()
+): ReadingRitualState {
+  const today = localDateKey(now);
+  const yesterday = yesterdayDateKey(now);
+  const streakAlive =
+    raw.lastCompletedDate === today || raw.lastCompletedDate === yesterday;
+  const normalizedStreak = streakAlive ? raw.currentStreak : 0;
+
+  if (raw.todayDate === today) {
+    return normalizedStreak === raw.currentStreak
+      ? raw
+      : { ...raw, currentStreak: normalizedStreak };
+  }
+
+  return {
+    ...raw,
+    todayDate: today,
+    readIdsToday: [],
+    currentStreak: normalizedStreak,
+  };
+}
+
+export function recordArticleInRitual(
+  raw: ReadingRitualState,
+  storyId: string,
+  now = new Date()
+): {
+  next: ReadingRitualState;
+  added: boolean;
+  justCompleted: boolean;
+} {
+  const base = normalizeReadingRitual(raw, now);
+  if (base.readIdsToday.includes(storyId)) {
+    return { next: base, added: false, justCompleted: false };
+  }
+
+  const today = localDateKey(now);
+  const yesterday = yesterdayDateKey(now);
+  const nextIds = [...base.readIdsToday, storyId];
+  const reachedGoalNow =
+    nextIds.length >= DAILY_RITUAL_GOAL && base.lastCompletedDate !== today;
+
+  const nextStreak = reachedGoalNow
+    ? (base.lastCompletedDate === yesterday ? base.currentStreak : 0) + 1
+    : base.currentStreak;
+
+  const next: ReadingRitualState = {
+    todayDate: today,
+    readIdsToday: nextIds,
+    currentStreak: nextStreak,
+    longestStreak: Math.max(base.longestStreak, nextStreak),
+    lastCompletedDate: reachedGoalNow ? today : base.lastCompletedDate,
+    totalArticlesRead: base.totalArticlesRead + 1,
+  };
+
+  return { next, added: true, justCompleted: reachedGoalNow };
+}
+

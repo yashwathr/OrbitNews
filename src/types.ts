@@ -1,4 +1,5 @@
 export type StoryCategory =
+  | "Mangalore"
   | "India"
   | "Technology"
   | "World"
@@ -37,9 +38,20 @@ export interface Preferences {
   reminderTime: string;
   theme: ThemeMode;
   textSize: TextSize;
+  blurEffects: boolean;
+  hapticsEnabled: boolean;
   followedTopics: StoryCategory[];
   newsApiProvider: NewsApiProvider;
   newsApiKey: string;
+}
+
+export interface ReadingRitualState {
+  todayDate: string;
+  readIdsToday: string[];
+  currentStreak: number;
+  longestStreak: number;
+  lastCompletedDate: string | null;
+  totalArticlesRead: number;
 }
 
 export interface CachedFeed {
