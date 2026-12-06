@@ -560,6 +560,7 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [regionSheetOpen, setRegionSheetOpen] = useState(false);
+  const [regionSheetClosing, setRegionSheetClosing] = useState(false);
   const [toast, setToast] = useState("");
   const [preferences, setPreferences] = useStoredValue<Preferences>(
     PREFERENCES_KEY,
@@ -596,6 +597,7 @@ function App() {
   );
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const regionCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshLock = useRef(false);
   const pullReadyRef = useRef(false);
   const hydratedTopicsRef = useRef<Set<string>>(new Set());
@@ -867,7 +869,7 @@ function App() {
 
   useEffect(() => {
     const isDark = resolvedTheme === "midnight";
-    const bgHex = isDark ? "#000000" : "#D2DCB6";
+    const bgHex = isDark ? "#000000" : "#FAF7F0";
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
       metaTheme.setAttribute("content", bgHex);
@@ -922,16 +924,41 @@ function App() {
     [setPreferences]
   );
 
+  const openRegionSheet = useCallback(() => {
+    if (regionCloseTimer.current) {
+      clearTimeout(regionCloseTimer.current);
+      regionCloseTimer.current = null;
+    }
+    setRegionSheetClosing(false);
+    setRegionSheetOpen(true);
+  }, []);
+
+  const closeRegionSheet = useCallback(() => {
+    setRegionSheetClosing(true);
+    if (regionCloseTimer.current) clearTimeout(regionCloseTimer.current);
+    regionCloseTimer.current = setTimeout(() => {
+      setRegionSheetOpen(false);
+      setRegionSheetClosing(false);
+      regionCloseTimer.current = null;
+    }, 190);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (regionCloseTimer.current) clearTimeout(regionCloseTimer.current);
+    };
+  }, []);
+
   const selectRegion = useCallback(
     (region: string) => {
       smartHaptic.selection();
-      setRegionSheetOpen(false);
+      closeRegionSheet();
       if (region === regionRef.current) return;
       patchPreferences({ region });
       hydratedTopicsRef.current.clear();
       void refreshFeed(false, region);
     },
-    [patchPreferences, refreshFeed]
+    [closeRegionSheet, patchPreferences, refreshFeed]
   );
 
   const toggleBookmark = useCallback(
@@ -1249,15 +1276,17 @@ function App() {
               </span>
             </button>
             <button
-              className="edition-chip"
+              className={`edition-chip ${regionSheetOpen && !regionSheetClosing ? "edition-chip--open" : ""}`}
               onClick={() => {
                 smartHaptic.tap();
-                setRegionSheetOpen(true);
+                if (regionSheetOpen && !regionSheetClosing) closeRegionSheet();
+                else openRegionSheet();
               }}
+              aria-expanded={regionSheetOpen && !regionSheetClosing}
               aria-label={`Change edition, currently ${preferences.region}`}
             >
               <span>{preferences.region}</span>
-              <ChevronDown size={13} />
+              <ChevronDown size={13} className="edition-chip__chevron" />
             </button>
           </div>
         )}
@@ -1366,7 +1395,7 @@ function App() {
             onReminder={changeReminder}
             onOpenRegion={() => {
               smartHaptic.tap();
-              setRegionSheetOpen(true);
+              openRegionSheet();
             }}
             lastUpdated={lastUpdated}
             live={feedMode === "live"}
@@ -1463,40 +1492,49 @@ function App() {
 
       {regionSheetOpen && (
         <div
-          className="sheet-backdrop"
+          className={`sheet-backdrop sheet-backdrop--popover ${
+            regionSheetClosing ? "sheet-backdrop--closing" : ""
+          }`}
           role="dialog"
           aria-modal="true"
           aria-label="Choose news region"
-          onClick={() => setRegionSheetOpen(false)}
+          onClick={closeRegionSheet}
         >
-          <div className="region-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="region-sheet__header">
-              <h3>Edition</h3>
-              <button
-                className="topbar__icon"
-                onClick={() => setRegionSheetOpen(false)}
-                aria-label="Close region picker"
-              >
-                <X size={17} />
-              </button>
-            </div>
-            <div className="region-sheet__list">
-              {REGION_OPTIONS.map((region) => {
-                const selected = preferences.region === region;
-                return (
-                  <button
-                    key={region}
-                    className={`region-option ${selected ? "region-option--selected" : ""}`}
-                    onClick={() => selectRegion(region)}
-                  >
-                    <span>
-                      <MapPin size={15} />
-                      {region}
-                    </span>
-                    {selected && <Check size={16} />}
-                  </button>
-                );
-              })}
+          <div className="region-popover-wrap">
+            <div
+              className={`region-popover ${
+                regionSheetClosing ? "region-popover--closing" : ""
+              }`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="region-popover__header">
+                <span>Edition</span>
+                <button
+                  className="region-popover__close"
+                  onClick={closeRegionSheet}
+                  aria-label="Close region picker"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="region-popover__list">
+                {REGION_OPTIONS.map((region) => {
+                  const selected = preferences.region === region;
+                  return (
+                    <button
+                      key={region}
+                      className={`region-option ${selected ? "region-option--selected" : ""}`}
+                      onClick={() => selectRegion(region)}
+                    >
+                      <span>
+                        <MapPin size={15} />
+                        {region}
+                      </span>
+                      {selected && <Check size={16} />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
@@ -2236,7 +2274,6 @@ function SettingsPage({
           <div className="appearance-row">
             <span className="setting-row__copy">
               <strong>Theme</strong>
-              <small>System, AMOLED black, or sage green</small>
             </span>
             <div className="appearance-control" role="group" aria-label="Color theme">
               <button
@@ -2280,9 +2317,10 @@ function SettingsPage({
                   onPatch({ theme: "paper" });
                 }}
                 aria-pressed={preferences.theme === "paper"}
+                aria-label="Light mode"
               >
                 <Sun size={13} />
-                Sage
+                Light
               </button>
             </div>
           </div>
@@ -2417,7 +2455,7 @@ function SettingsPage({
 
 const GITHUB_OWNER = "yashwathr";
 const GITHUB_REPO = "OrbitNews";
-const CURRENT_VERSION = "2.5.1";
+const CURRENT_VERSION = "2.5.2";
 
 interface GitHubReleaseResponse {
   tag_name?: string;
