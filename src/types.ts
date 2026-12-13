@@ -1,6 +1,6 @@
 export type StoryCategory =
   | "Mangalore"
-  | "India"
+  | "Karnataka"
   | "Technology"
   | "World"
   | "Business"
@@ -34,6 +34,7 @@ export interface Story {
 export interface Preferences {
   region: string;
   hourlyRefresh: boolean;
+  backgroundNewsAlerts: boolean;
   dailyReminder: boolean;
   reminderTime: string;
   theme: ThemeMode;

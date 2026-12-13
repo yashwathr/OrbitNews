@@ -16,7 +16,6 @@ import {
   KeyRound,
   MapPin,
   Moon,
-  RefreshCw,
   RotateCcw,
   Search,
   Settings2,
@@ -29,7 +28,7 @@ import {
 } from "lucide-react";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
-import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import { Capacitor, CapacitorHttp, registerPlugin } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import type {
@@ -56,26 +55,32 @@ import {
   STORY_CATEGORIES,
   ageLabel,
   createDefaultRitual,
+  fallbackImages,
   fetchArticleExcerpt,
   fetchComprehensiveFeed,
   fetchTopicFeed,
   nextReminderDate,
   normalizeReadingRitual,
   recordArticleInRitual,
-  relativeRegionDate,
   updatedLabel,
 } from "./utils/news";
 import { setHapticsEnabled, smartHaptic } from "./utils/haptics";
 
+const OrbitBackground = registerPlugin<{
+  setBackgroundAlertsEnabled: (opts: { enabled: boolean }) => Promise<{ enabled: boolean }>;
+  seedKnownHeadlines: (opts: { urls: string[] }) => Promise<{ count: number }>;
+  getBackgroundAlertsStatus: () => Promise<{ enabled: boolean; permissionGranted: boolean }>;
+}>("OrbitBackground");
+
 const QUICK_SEARCH_TOPICS = [
   "Mangalore",
   "Karnataka",
-  "India",
   "AI",
   "Tech",
   "Markets",
   "ISRO",
   "Startups",
+  "World",
 ];
 
 function getCachedFeed(): CachedFeed | null {
@@ -84,7 +89,15 @@ function getCachedFeed(): CachedFeed | null {
     if (!value) return null;
     const parsed = JSON.parse(value) as CachedFeed;
     if (!Array.isArray(parsed.stories) || parsed.stories.length === 0) return null;
-    return parsed;
+    return {
+      ...parsed,
+      region: parsed.region === "India" ? "Karnataka" : parsed.region,
+      stories: parsed.stories.map((story) =>
+        (story.category as string) === "India"
+          ? { ...story, category: "Karnataka" }
+          : story
+      ),
+    };
   } catch {
     return null;
   }
@@ -138,40 +151,81 @@ const OrbitLogo = memo(function OrbitLogo({ size = 24 }: { size?: number }) {
       fill="none"
       aria-hidden="true"
     >
-      <circle cx="48" cy="48" r="30" stroke="currentColor" strokeWidth="3.2" />
-      <ellipse
-        cx="48"
-        cy="48"
-        rx="15.3"
-        ry="30"
-        stroke="currentColor"
-        strokeOpacity="0.8"
-        strokeWidth="2.6"
-      />
-      <ellipse
-        cx="48"
-        cy="48"
-        rx="30"
-        ry="14.1"
-        stroke="currentColor"
-        strokeOpacity="0.8"
-        strokeWidth="2.6"
-      />
-      <path
-        d="M18.8 36.8h58.4M18.8 59.2h58.4"
-        stroke="currentColor"
-        strokeOpacity="0.62"
-        strokeWidth="2.4"
-      />
+      <g transform="rotate(-30 47 48.5)">
+        <path
+          d="M 22 48.5 A 25 8.8 0 0 1 66.8 43.2"
+          stroke="currentColor"
+          strokeOpacity="0.34"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+        />
+      </g>
+      <circle cx="47" cy="48.5" r="17.2" stroke="currentColor" strokeWidth="6.4" />
+      <circle cx="47" cy="48.5" r="3.4" fill="currentColor" />
+      <g transform="rotate(-30 47 48.5)">
+        <path
+          d="M 22 48.5 A 25 8.8 0 0 0 70.5 51.5"
+          stroke="var(--bg)"
+          strokeWidth="7.4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M 22 48.5 A 25 8.8 0 0 0 70.5 51.5"
+          stroke="currentColor"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+        />
+      </g>
       <circle
-        cx="72.2"
-        cy="23.5"
-        r="7.4"
+        cx="68.65"
+        cy="36"
+        r="5.5"
         fill="var(--accent)"
         stroke="var(--bg)"
-        strokeWidth="3.5"
+        strokeWidth="3"
       />
     </svg>
+  );
+});
+
+const OrbitSpinner = memo(function OrbitSpinner({
+  size = 18,
+  active = false,
+}: {
+  size?: number;
+  active?: boolean;
+}) {
+  return (
+    <span
+      className={`orbit-spinner ${active ? "orbit-spinner--active" : ""}`}
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <svg className="orbit-spinner__emblem" viewBox="0 0 96 96" fill="none">
+        <g transform="rotate(-30 47 48.5)">
+          <path
+            d="M 22 48.5 A 25 8.8 0 0 1 66.8 43.2"
+            stroke="currentColor"
+            strokeOpacity="0.34"
+            strokeWidth="4.2"
+            strokeLinecap="round"
+          />
+        </g>
+        <circle cx="47" cy="48.5" r="17.2" stroke="currentColor" strokeWidth="7" />
+        <circle cx="47" cy="48.5" r="3.6" fill="currentColor" />
+        <g transform="rotate(-30 47 48.5)">
+          <path
+            d="M 22 48.5 A 25 8.8 0 0 0 70.5 51.5"
+            stroke="currentColor"
+            strokeWidth="4.4"
+            strokeLinecap="round"
+          />
+        </g>
+      </svg>
+      <svg className="orbit-spinner__beacon" viewBox="0 0 96 96" fill="none">
+        <circle cx="68.65" cy="36" r="7.4" fill="var(--accent)" />
+      </svg>
+    </span>
   );
 });
 
@@ -190,76 +244,77 @@ const LaunchSplash = memo(function LaunchSplash({
     >
       <div className="launch-splash__stage">
         <div className="launch-logo">
-          {/* Outer counter-rotating orbital track */}
+          {/* Outer orbital track */}
           <svg
-            className="launch-logo__track"
-            viewBox="0 0 120 120"
+            className="launch-logo__halo"
+            viewBox="0 0 132 132"
             fill="none"
           >
             <circle
-              cx="60"
-              cy="60"
-              r="52"
+              cx="66"
+              cy="66"
+              r="58"
               stroke="currentColor"
-              strokeWidth="1"
-              strokeDasharray="4 6"
-              strokeOpacity="0.28"
+              strokeWidth="1.2"
+              strokeDasharray="3 7"
+              strokeOpacity="0.24"
             />
-          </svg>
-
-          {/* Rotating globe wireframe */}
-          <svg
-            className="launch-logo__globe"
-            viewBox="0 0 96 96"
-            fill="none"
-          >
-            <circle cx="48" cy="48" r="30" stroke="currentColor" strokeWidth="2.4" />
-            <ellipse
-              cx="48"
-              cy="48"
-              rx="15.3"
-              ry="30"
-              stroke="currentColor"
-              strokeOpacity="0.8"
-              strokeWidth="2"
-            />
-            <ellipse
-              cx="48"
-              cy="48"
-              rx="30"
-              ry="14.1"
-              stroke="currentColor"
-              strokeOpacity="0.8"
-              strokeWidth="2"
-            />
-            <path
-              d="M18.8 36.8h58.4M18.8 59.2h58.4"
-              stroke="currentColor"
-              strokeOpacity="0.62"
-              strokeWidth="1.8"
-            />
-          </svg>
-
-          {/* Revolving satellite dot + orbital arc */}
-          <svg
-            className="launch-logo__satellite"
-            viewBox="0 0 96 96"
-            fill="none"
-          >
-            <path
-              d="M48 18 A30 30 0 0 1 72.2 23.5"
+            <circle
+              cx="66"
+              cy="66"
+              r="46"
               stroke="var(--accent)"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeOpacity="0.85"
+              strokeWidth="1.1"
+              strokeOpacity="0.22"
             />
+          </svg>
+
+          {/* Spinning & zooming Orbit O-emblem */}
+          <svg
+            className="launch-logo__emblem"
+            viewBox="0 0 96 96"
+            fill="none"
+          >
+            <g transform="rotate(-30 47 48.5)">
+              <path
+                d="M 22 48.5 A 25 8.8 0 0 1 66.8 43.2"
+                stroke="currentColor"
+                strokeOpacity="0.34"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+              />
+            </g>
+            <circle cx="47" cy="48.5" r="17.2" stroke="currentColor" strokeWidth="5.4" />
+            <circle cx="47" cy="48.5" r="3.2" fill="currentColor" />
+            <g transform="rotate(-30 47 48.5)">
+              <path
+                d="M 22 48.5 A 25 8.8 0 0 0 70.5 51.5"
+                stroke="var(--bg)"
+                strokeWidth="6.8"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 22 48.5 A 25 8.8 0 0 0 70.5 51.5"
+                stroke="currentColor"
+                strokeWidth="3.1"
+                strokeLinecap="round"
+              />
+            </g>
+          </svg>
+
+          {/* Revolving Chrome Yellow satellite beacon */}
+          <svg
+            className="launch-logo__beacon"
+            viewBox="0 0 96 96"
+            fill="none"
+          >
             <circle
-              cx="72.2"
-              cy="23.5"
-              r="7.4"
+              cx="68.65"
+              cy="36"
+              r="5.6"
               fill="var(--accent)"
               stroke="var(--bg)"
-              strokeWidth="3.2"
+              strokeWidth="2.8"
             />
           </svg>
         </div>
@@ -339,13 +394,23 @@ const LeadStory = memo(function LeadStory({
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgStage, setImgStage] = useState<"primary" | "fallback" | "hidden">("primary");
 
   useEffect(() => {
-    setImgFailed(false);
-  }, [story.image]);
+    setImgStage("primary");
+  }, [story.image, story.id]);
 
-  const showImage = Boolean(story.hasRealImage && story.image && !imgFailed);
+  const fallbackImg = useMemo(
+    () => fallbackImages(story.category, 0).image,
+    [story.category]
+  );
+  const activeImage =
+    imgStage === "primary"
+      ? story.image || fallbackImg
+      : imgStage === "fallback"
+        ? fallbackImg
+        : "";
+  const showImage = Boolean(activeImage && imgStage !== "hidden");
 
   return (
     <article
@@ -363,12 +428,16 @@ const LeadStory = memo(function LeadStory({
       {showImage && (
         <div className="lead-story__media">
           <img
-            src={story.image}
+            src={activeImage}
             alt=""
             className="lead-story__image"
             decoding="async"
             fetchPriority="high"
-            onError={() => setImgFailed(true)}
+            onError={() =>
+              setImgStage((prev) =>
+                prev === "primary" && activeImage !== fallbackImg ? "fallback" : "hidden"
+              )
+            }
           />
           <div className="lead-story__scrim" aria-hidden="true" />
         </div>
@@ -403,19 +472,28 @@ const StoryRow = memo(function StoryRow({
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgStage, setImgStage] = useState<"primary" | "fallback" | "hidden">("primary");
 
   useEffect(() => {
-    setImgFailed(false);
-  }, [story.thumbImage, story.image]);
+    setImgStage("primary");
+  }, [story.image, story.id]);
 
-  const thumb = story.thumbImage || story.image;
-  const showThumb = Boolean(story.hasRealImage && thumb && !imgFailed);
+  const fallbackImg = useMemo(
+    () => fallbackImages(story.category, 0).image,
+    [story.category]
+  );
+  const activeImage =
+    imgStage === "primary"
+      ? story.image || fallbackImg
+      : imgStage === "fallback"
+        ? fallbackImg
+        : "";
+  const showImage = Boolean(activeImage && imgStage !== "hidden");
 
   return (
-    <article className="story-row">
+    <article className="story-card">
       <div
-        className="story-row__clickable"
+        className="story-card__clickable"
         onClick={() => onOpen(story)}
         role="button"
         tabIndex={0}
@@ -426,7 +504,22 @@ const StoryRow = memo(function StoryRow({
           }
         }}
       >
-        <div className="story-row__content">
+        {showImage && (
+          <div className="story-card__media">
+            <img
+              src={activeImage}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={() =>
+                setImgStage((prev) =>
+                  prev === "primary" && activeImage !== fallbackImg ? "fallback" : "hidden"
+                )
+              }
+            />
+          </div>
+        )}
+        <div className="story-card__body">
           <div className="story-row__meta">
             <span className="story-cat">{story.category}</span>
             <span>·</span>
@@ -434,22 +527,11 @@ const StoryRow = memo(function StoryRow({
             <span>·</span>
             <span>{ageLabel(story.publishedAt)}</span>
           </div>
-          <h3 className="story-row__title">{story.title}</h3>
-          <p className="story-row__summary">{story.summary}</p>
+          <h3 className="story-card__title">{story.title}</h3>
+          <p className="story-card__summary">{story.summary}</p>
         </div>
-        {showThumb && (
-          <div className="story-row__thumb">
-            <img
-              src={thumb}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              onError={() => setImgFailed(true)}
-            />
-          </div>
-        )}
       </div>
-      <div className="story-row__bar">
+      <div className="story-card__bar">
         <span className="story-row__time">{story.readMinutes} min read</span>
         <BookmarkButton saved={saved} onClick={() => onBookmark(story)} compact />
       </div>
@@ -461,14 +543,14 @@ function SkeletonFeed() {
   return (
     <div className="skeleton-wrap" aria-hidden="true">
       <div className="skeleton-hero shimmer" />
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="skeleton-row">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="skeleton-card">
+          <div className="skeleton-card__media shimmer" />
           <div className="skeleton-lines">
             <div className="skeleton-line skeleton-line--short shimmer" />
             <div className="skeleton-line shimmer" />
             <div className="skeleton-line skeleton-line--med shimmer" />
           </div>
-          <div className="skeleton-thumb shimmer" />
         </div>
       ))}
     </div>
@@ -532,6 +614,7 @@ const NavButton = memo(function NavButton({
   return (
     <button
       className={`nav-button ${active ? "nav-button--active" : ""}`}
+      onPointerDown={() => smartHaptic.nav()}
       onClick={onClick}
       aria-current={active ? "page" : undefined}
     >
@@ -549,6 +632,8 @@ const NavButton = memo(function NavButton({
 function App() {
   const cached = useMemo(() => getCachedFeed(), []);
   const [splashPhase, setSplashPhase] = useState<"active" | "leaving" | "done">("active");
+  const [initialFeedSettled, setInitialFeedSettled] = useState(false);
+  const [minSplashDone, setMinSplashDone] = useState(false);
   const [stories, setStories] = useState<Story[]>(cached?.stories ?? SAMPLE_STORIES);
   const [feedMode, setFeedMode] = useState<"live" | "sample">(cached?.mode ?? "sample");
   const [lastUpdated, setLastUpdated] = useState<number | null>(cached?.updatedAt ?? null);
@@ -566,6 +651,33 @@ function App() {
     PREFERENCES_KEY,
     DEFAULT_PREFERENCES
   );
+
+  // Migrate persisted "India" edition/topics to "Karnataka" smoothly
+  useEffect(() => {
+    const needsRegionMigration = preferences.region === "India";
+    const legacyTopics = preferences.followedTopics as unknown as string[];
+    const needsTopicMigration = legacyTopics.includes("India");
+    const needsAlertDefault = typeof preferences.backgroundNewsAlerts !== "boolean";
+    if (!needsRegionMigration && !needsTopicMigration && !needsAlertDefault) return;
+
+    setPreferences((curr) => {
+      const currTopics = curr.followedTopics as unknown as string[];
+      const migratedTopics = Array.from(
+        new Set(currTopics.map((t) => (t === "India" ? "Karnataka" : t)))
+      ) as StoryCategory[];
+      return {
+        ...curr,
+        region: curr.region === "India" ? "Karnataka" : curr.region,
+        followedTopics: migratedTopics,
+        backgroundNewsAlerts: curr.backgroundNewsAlerts ?? true,
+      };
+    });
+  }, [
+    preferences.backgroundNewsAlerts,
+    preferences.followedTopics,
+    preferences.region,
+    setPreferences,
+  ]);
   const [savedArchive, setSavedArchive] = useStoredValue<Story[]>(BOOKMARKS_KEY, []);
   const [rawRitual, setRawRitual] = useStoredValue<ReadingRitualState>(
     RITUAL_STORAGE_KEY,
@@ -694,6 +806,11 @@ function App() {
         setFeedMode("live");
         setLastUpdated(timestamp);
         persistFeedCache(combined, timestamp, region);
+        if (Capacitor.isNativePlatform()) {
+          void OrbitBackground.seedKnownHeadlines({
+            urls: combined.slice(0, 60).map((s) => s.url),
+          }).catch(() => {});
+        }
         if (!quiet) {
           smartHaptic.outcome(true);
           notify(`${combined.length} stories loaded (${region}).`);
@@ -767,23 +884,51 @@ function App() {
   );
 
   useEffect(() => {
-    void refreshFeed(true);
+    void refreshFeed(true).finally(() => setInitialFeedSettled(true));
   }, [refreshFeed]);
 
+  // Minimum unhurried splash duration + max ceiling so feeds load right as animation ends
   useEffect(() => {
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const leaveDelay = prefersReduced ? 160 : 1180;
-    const doneDelay = prefersReduced ? 320 : 1540;
-
-    const leaveTimer = window.setTimeout(() => setSplashPhase("leaving"), leaveDelay);
-    const doneTimer = window.setTimeout(() => setSplashPhase("done"), doneDelay);
+    const minTimer = window.setTimeout(
+      () => setMinSplashDone(true),
+      prefersReduced ? 200 : 2050
+    );
+    const maxTimer = window.setTimeout(
+      () => setInitialFeedSettled(true),
+      prefersReduced ? 300 : 3800
+    );
     return () => {
-      window.clearTimeout(leaveTimer);
-      window.clearTimeout(doneTimer);
+      window.clearTimeout(minTimer);
+      window.clearTimeout(maxTimer);
     };
   }, []);
+
+  useEffect(() => {
+    if (splashPhase !== "active" || !minSplashDone || !initialFeedSettled) return;
+    setSplashPhase("leaving");
+  }, [initialFeedSettled, minSplashDone, splashPhase]);
+
+  useEffect(() => {
+    if (splashPhase !== "leaving") return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const doneTimer = window.setTimeout(
+      () => setSplashPhase("done"),
+      prefersReduced ? 160 : 680
+    );
+    return () => window.clearTimeout(doneTimer);
+  }, [splashPhase]);
+
+  // Sync background news notifications worker on native Android
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const enabled = preferences.backgroundNewsAlerts ?? true;
+    void OrbitBackground.setBackgroundAlertsEnabled({ enabled }).catch(() => {});
+  }, [preferences.backgroundNewsAlerts]);
 
   useEffect(() => {
     if (!preferences.hourlyRefresh) return;
@@ -904,7 +1049,7 @@ function App() {
             {
               id: 74101,
               title: "Your Orbit news edition is ready",
-              body: "Catch up on today's India, Tech, and World headlines.",
+              body: "Catch up on today's Karnataka, Tech, and World headlines.",
               schedule: { at: nextReminderDate(preferences.reminderTime), repeats: true },
               smallIcon: "ic_stat_orbit",
             },
@@ -1007,13 +1152,25 @@ function App() {
     [notify, setRawRitual]
   );
 
-  const changeTab = useCallback((tab: AppTab) => {
-    smartHaptic.selection();
-    setSearchOpen(false);
-    setSelectedStory(null);
-    setRegionSheetOpen(false);
+  const changeTab = useCallback((tab: AppTab, triggerHaptic = false) => {
+    if (triggerHaptic) smartHaptic.selection();
+    const state = navStateRef.current;
+    if (
+      state.activeTab === tab &&
+      !state.searchOpen &&
+      !state.selectedStory &&
+      !state.regionSheetOpen
+    ) {
+      if (window.scrollY > 0) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      return;
+    }
+    if (state.searchOpen) setSearchOpen(false);
+    if (state.selectedStory) setSelectedStory(null);
+    if (state.regionSheetOpen) setRegionSheetOpen(false);
     setActiveTab(tab);
-    window.scrollTo(0, 0);
+    if (window.scrollY > 0) window.scrollTo(0, 0);
   }, []);
 
   const openSearch = useCallback(() => {
@@ -1056,6 +1213,42 @@ function App() {
       window.open(story.url, "_blank", "noopener,noreferrer");
     }
   }, []);
+
+  const changeBackgroundAlerts = useCallback(
+    async (enabled: boolean) => {
+      smartHaptic.toggle(enabled);
+      if (!enabled) {
+        patchPreferences({ backgroundNewsAlerts: false });
+        if (Capacitor.isNativePlatform()) {
+          void OrbitBackground.setBackgroundAlertsEnabled({ enabled: false }).catch(
+            () => {}
+          );
+        }
+        notify("Background breaking news alerts paused.");
+        return;
+      }
+
+      if (Capacitor.isNativePlatform()) {
+        try {
+          const current = await LocalNotifications.checkPermissions();
+          const permissions =
+            current.display === "granted"
+              ? current
+              : await LocalNotifications.requestPermissions();
+          if (permissions.display !== "granted") {
+            notify("Allow notifications in Android settings for live news alerts.");
+            return;
+          }
+          await OrbitBackground.setBackgroundAlertsEnabled({ enabled: true });
+        } catch {
+          // Keep preference updated even if check fails
+        }
+      }
+      patchPreferences({ backgroundNewsAlerts: true });
+      notify("Background news alerts enabled.");
+    },
+    [notify, patchPreferences]
+  );
 
   const changeReminder = useCallback(
     async (enabled: boolean) => {
@@ -1236,6 +1429,12 @@ function App() {
     <div
       className={`app-shell theme-${resolvedTheme} text-${preferences.textSize} ${
         preferences.blurEffects ? "" : "no-blur"
+      } ${
+        splashPhase === "active"
+          ? "app-shell--splash-active"
+          : splashPhase === "leaving"
+            ? "app-shell--splash-reveal"
+            : ""
       }`}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
@@ -1244,104 +1443,103 @@ function App() {
       {splashPhase !== "done" && (
         <LaunchSplash
           leaving={splashPhase === "leaving"}
-          onSkip={() => setSplashPhase("done")}
+          onSkip={() => {
+            smartHaptic.tap();
+            setSplashPhase((prev) => (prev === "active" ? "leaving" : "done"));
+          }}
         />
       )}
 
-      <header className="topbar">
-        {selectedStory || searchOpen ? (
-          <button
-            className="topbar__back"
-            onClick={() => {
-              smartHaptic.tap();
-              setSelectedStory(null);
-              setSearchOpen(false);
-            }}
-            aria-label="Go back"
-          >
-            <ArrowLeft size={18} />
-            <span>Back</span>
-          </button>
-        ) : (
-          <div className="topbar__left">
+      <header className="topbar-shell">
+        <div className="topbar">
+          {selectedStory || searchOpen ? (
             <button
-              className="brand-wordmark"
-              onClick={() => changeTab("home")}
-              aria-label="Orbit home"
-            >
-              <OrbitLogo size={24} />
-              <span className="brand-wordmark__text">
-                <strong>Orbit</strong>
-                <small>By yashwathr</small>
-              </span>
-            </button>
-            <button
-              className={`edition-chip ${regionSheetOpen && !regionSheetClosing ? "edition-chip--open" : ""}`}
+              className="topbar__back"
               onClick={() => {
                 smartHaptic.tap();
-                if (regionSheetOpen && !regionSheetClosing) closeRegionSheet();
-                else openRegionSheet();
+                setSelectedStory(null);
+                setSearchOpen(false);
               }}
-              aria-expanded={regionSheetOpen && !regionSheetClosing}
-              aria-label={`Change edition, currently ${preferences.region}`}
+              aria-label="Go back"
             >
-              <span>{preferences.region}</span>
-              <ChevronDown size={13} className="edition-chip__chevron" />
+              <ArrowLeft size={18} />
+              <span>Back</span>
             </button>
-          </div>
-        )}
+          ) : (
+            <div className="topbar__left">
+              <button
+                className="brand-wordmark"
+                onPointerDown={() => smartHaptic.nav()}
+                onClick={() => changeTab("home")}
+                aria-label="Orbit home"
+              >
+                <OrbitLogo size={26} />
+                <span className="brand-wordmark__text">
+                  <strong>Orbit</strong>
+                  <small>By yashwathr</small>
+                </span>
+              </button>
+            </div>
+          )}
 
-        {selectedStory ? (
-          <div className="topbar__actions">
+          {selectedStory ? (
+            <div className="topbar__actions">
+              <button
+                className="topbar__icon"
+                onClick={() => void shareStory(selectedStory)}
+                aria-label="Share story"
+              >
+                <Share2 size={18} />
+              </button>
+              <BookmarkButton
+                saved={savedIdSet.has(selectedStory.id)}
+                onClick={() => toggleBookmark(selectedStory)}
+              />
+            </div>
+          ) : searchOpen ? (
             <button
               className="topbar__icon"
-              onClick={() => void shareStory(selectedStory)}
-              aria-label="Share story"
-            >
-              <Share2 size={18} />
-            </button>
-            <BookmarkButton
-              saved={savedIdSet.has(selectedStory.id)}
-              onClick={() => toggleBookmark(selectedStory)}
-            />
-          </div>
-        ) : searchOpen ? (
-          <button
-            className="topbar__icon"
-            onClick={() => {
-              smartHaptic.tap();
-              setSearchOpen(false);
-            }}
-            aria-label="Close search"
-          >
-            <X size={18} />
-          </button>
-        ) : (
-          <div className="topbar__actions">
-            {!online && (
-              <span className="offline-pill" title="Offline mode">
-                <WifiOff size={12} />
-                Offline
-              </span>
-            )}
-            <button
-              className="topbar__icon"
-              onClick={openSearch}
-              aria-label="Search headlines"
-            >
-              <Search size={18} />
-            </button>
-            <button
-              className={`topbar__icon ${isRefreshing ? "is-spinning" : ""}`}
               onClick={() => {
                 smartHaptic.tap();
-                void refreshFeed();
+                setSearchOpen(false);
               }}
-              aria-label="Refresh headlines"
-              disabled={isRefreshing}
+              aria-label="Close search"
             >
-              <RefreshCw size={17} />
+              <X size={18} />
             </button>
+          ) : (
+            <div className="topbar__actions">
+              {!online && (
+                <span className="offline-pill" title="Offline mode">
+                  <WifiOff size={12} />
+                  Offline
+                </span>
+              )}
+              <button
+                className="topbar__icon"
+                onClick={openSearch}
+                aria-label="Search headlines"
+              >
+                <Search size={18} />
+              </button>
+              <button
+                className={`topbar__icon ${isRefreshing ? "topbar__icon--syncing" : ""}`}
+                onClick={() => {
+                  smartHaptic.tap();
+                  void refreshFeed();
+                }}
+                aria-label="Refresh headlines"
+                disabled={isRefreshing}
+              >
+                <OrbitSpinner size={19} active={isRefreshing} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!selectedStory && !searchOpen && (activeTab === "home" || activeTab === "discover") && (
+          <div className="topbar__topics">
+            <CategoryTabs value={activeFilter} onChange={handleFilterChange} />
           </div>
         )}
       </header>
@@ -1351,7 +1549,7 @@ function App() {
         className={`pull-pill ${isRefreshing ? "pull-pill--active" : ""}`}
         aria-live="polite"
       >
-        <RefreshCw size={14} className={isRefreshing ? "is-spinning" : ""} />
+        <OrbitSpinner size={16} active={isRefreshing} />
         <span ref={pullLabelRef}>
           {isRefreshing ? "Updating feed…" : "Pull to refresh"}
         </span>
@@ -1392,6 +1590,7 @@ function App() {
             onPatch={patchPreferences}
             onRefresh={(override) => void refreshFeed(false, undefined, override)}
             isRefreshing={isRefreshing}
+            onBackgroundAlerts={changeBackgroundAlerts}
             onReminder={changeReminder}
             onOpenRegion={() => {
               smartHaptic.tap();
@@ -1418,13 +1617,12 @@ function App() {
             onOpen={openStory}
             onBookmark={toggleBookmark}
             onClearAll={clearSaved}
-            onDiscover={() => changeTab("discover")}
+            onDiscover={() => changeTab("discover", true)}
           />
         ) : activeTab === "discover" ? (
           <DiscoverPage
             stories={filteredStories}
             activeFilter={activeFilter}
-            onFilter={handleFilterChange}
             onOpen={openStory}
             onBookmark={toggleBookmark}
             savedIdSet={savedIdSet}
@@ -1439,23 +1637,18 @@ function App() {
           <HomePage
             allCount={filteredStories.length}
             activeFilter={activeFilter}
-            onFilter={handleFilterChange}
             hero={heroStory}
             latest={visibleStories}
             savedIdSet={savedIdSet}
             onOpen={openStory}
             onBookmark={toggleBookmark}
-            live={feedMode === "live"}
-            online={online}
             isLoading={
               isInitialSkeleton ||
               (loadingTopic === activeFilter && filteredStories.length === 0)
             }
             isTopicLoading={loadingTopic === activeFilter}
-            updated={updatedLabel(lastUpdated)}
-            region={preferences.region}
             ritual={ritual}
-            onExplore={() => changeTab("discover")}
+            onExplore={() => changeTab("discover", true)}
           />
         )}
       </main>
@@ -1498,7 +1691,10 @@ function App() {
           role="dialog"
           aria-modal="true"
           aria-label="Choose news region"
-          onClick={closeRegionSheet}
+          onClick={() => {
+            smartHaptic.tap();
+            closeRegionSheet();
+          }}
         >
           <div className="region-popover-wrap">
             <div
@@ -1511,7 +1707,10 @@ function App() {
                 <span>Edition</span>
                 <button
                   className="region-popover__close"
-                  onClick={closeRegionSheet}
+                  onClick={() => {
+                    smartHaptic.tap();
+                    closeRegionSheet();
+                  }}
                   aria-label="Close region picker"
                 >
                   <X size={15} />
@@ -1560,6 +1759,7 @@ function DailyRitualCard({ ritual }: { ritual: ReadingRitualState }) {
     <section
       className={`ritual-card ${completed ? "ritual-card--done" : ""}`}
       aria-label="Daily reading ritual"
+      onClick={() => smartHaptic.tap()}
     >
       <div className="ritual-card__top">
         <div className="ritual-card__title">
@@ -1604,52 +1804,30 @@ function DailyRitualCard({ ritual }: { ritual: ReadingRitualState }) {
 function HomePage({
   allCount,
   activeFilter,
-  onFilter,
   hero,
   latest,
   savedIdSet,
   onOpen,
   onBookmark,
-  live,
-  online,
   isLoading,
   isTopicLoading,
-  updated,
-  region,
   ritual,
   onExplore,
 }: {
   allCount: number;
   activeFilter: FeedFilter;
-  onFilter: (filter: FeedFilter) => void;
   hero: Story;
   latest: Story[];
   savedIdSet: Set<string>;
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
-  live: boolean;
-  online: boolean;
   isLoading: boolean;
   isTopicLoading: boolean;
-  updated: string;
-  region: string;
   ritual: ReadingRitualState;
   onExplore: () => void;
 }) {
   return (
     <>
-      <div className="dateline-strip">
-        <span>
-          {relativeRegionDate()} · {region}
-        </span>
-        <span className="dateline-strip__right">
-          {!online && <strong className="offline-tag">Offline · </strong>}
-          {live ? `${allCount} stories` : "Sample"} · {updated}
-        </span>
-      </div>
-
-      <CategoryTabs value={activeFilter} onChange={onFilter} />
-
       <DailyRitualCard ritual={ritual} />
 
       {isLoading ? (
@@ -1710,7 +1888,6 @@ function HomePage({
 function DiscoverPage({
   stories,
   activeFilter,
-  onFilter,
   onOpen,
   onBookmark,
   savedIdSet,
@@ -1720,7 +1897,6 @@ function DiscoverPage({
 }: {
   stories: Story[];
   activeFilter: FeedFilter;
-  onFilter: (filter: FeedFilter) => void;
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
   savedIdSet: Set<string>;
@@ -1728,6 +1904,34 @@ function DiscoverPage({
   updated: string;
   onRefresh: () => void;
 }) {
+  const [visibleCount, setVisibleCount] = useState(24);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [activeFilter]);
+
+  useEffect(() => {
+    if (visibleCount >= stories.length) return;
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(stories.length, prev + 24));
+        }
+      },
+      { rootMargin: "260px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [stories.length, visibleCount]);
+
+  const shownStories = useMemo(
+    () => stories.slice(0, visibleCount),
+    [stories, visibleCount]
+  );
+
   return (
     <section className="secondary-page">
       <div className="page-header">
@@ -1736,27 +1940,40 @@ function DiscoverPage({
           <p>{stories.length} stories · {updated}</p>
         </div>
         <button onClick={onRefresh} className="refresh-chip" disabled={isRefreshing}>
-          <RefreshCw size={13} className={isRefreshing ? "is-spinning" : ""} />
+          <OrbitSpinner size={15} active={isRefreshing} />
           Refresh
         </button>
       </div>
 
-      <CategoryTabs value={activeFilter} onChange={onFilter} />
-
       {isRefreshing && stories.length === 0 ? (
         <SkeletonFeed />
-      ) : stories.length ? (
-        <div className="story-list">
-          {stories.map((story) => (
-            <StoryRow
-              key={story.id}
-              story={story}
-              saved={savedIdSet.has(story.id)}
-              onOpen={onOpen}
-              onBookmark={onBookmark}
-            />
-          ))}
-        </div>
+      ) : shownStories.length ? (
+        <>
+          <div className="story-list">
+            {shownStories.map((story) => (
+              <StoryRow
+                key={story.id}
+                story={story}
+                saved={savedIdSet.has(story.id)}
+                onOpen={onOpen}
+                onBookmark={onBookmark}
+              />
+            ))}
+          </div>
+          {visibleCount < stories.length && (
+            <div ref={loadMoreRef}>
+              <button
+                className="see-more-btn"
+                onClick={() => {
+                  smartHaptic.selection();
+                  setVisibleCount((prev) => Math.min(stories.length, prev + 24));
+                }}
+              >
+                Load more stories ({stories.length - visibleCount} remaining)
+              </button>
+            </div>
+          )}
+        </>
       ) : (
         <EmptyState
           title="No stories here yet"
@@ -1849,7 +2066,7 @@ function SearchPage({
         <input
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="Search headlines, Mangalore, India, tech…"
+          placeholder="Search headlines, Mangalore, Karnataka, tech…"
           aria-label="Search headlines, topics, and publishers"
           autoFocus
         />
@@ -1933,12 +2150,12 @@ function ArticlePage({
   savedIdSet: Set<string>;
   onRelatedBookmark: (story: Story) => void;
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgStage, setImgStage] = useState<"primary" | "fallback" | "hidden">("primary");
   const [extractedBody, setExtractedBody] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
 
   useEffect(() => {
-    setImgFailed(false);
+    setImgStage("primary");
     setExtractedBody(null);
 
     const existingLen = (story.content || story.summary || "").length;
@@ -1959,7 +2176,17 @@ function ArticlePage({
     };
   }, [story]);
 
-  const showImage = Boolean(story.hasRealImage && story.image && !imgFailed);
+  const fallbackImg = useMemo(
+    () => fallbackImages(story.category, 0).image,
+    [story.category]
+  );
+  const activeImage =
+    imgStage === "primary"
+      ? story.image || fallbackImg
+      : imgStage === "fallback"
+        ? fallbackImg
+        : "";
+  const showImage = Boolean(activeImage && imgStage !== "hidden");
   const bodyParagraphs = useMemo(() => {
     const raw = extractedBody || story.content || "";
     if (!raw) return [];
@@ -1987,11 +2214,15 @@ function ArticlePage({
       {showImage && (
         <figure className="article-figure">
           <img
-            src={story.image}
+            src={activeImage}
             alt=""
             className="article-image"
             decoding="async"
-            onError={() => setImgFailed(true)}
+            onError={() =>
+              setImgStage((prev) =>
+                prev === "primary" && activeImage !== fallbackImg ? "fallback" : "hidden"
+              )
+            }
           />
         </figure>
       )}
@@ -2064,6 +2295,7 @@ function SettingsPage({
   onPatch,
   onRefresh,
   isRefreshing,
+  onBackgroundAlerts,
   onReminder,
   onOpenRegion,
   lastUpdated,
@@ -2078,6 +2310,7 @@ function SettingsPage({
   onPatch: (next: Partial<Preferences>) => void;
   onRefresh: (override?: Pick<Preferences, "newsApiProvider" | "newsApiKey">) => void;
   isRefreshing: boolean;
+  onBackgroundAlerts: (enabled: boolean) => void;
   onReminder: (enabled: boolean) => void;
   onOpenRegion: () => void;
   lastUpdated: number | null;
@@ -2148,7 +2381,7 @@ function SettingsPage({
           <button className="setting-row setting-row--button" onClick={onOpenRegion}>
             <span className="setting-row__copy">
               <strong>Region</strong>
-              <small>Includes India, Mangalore (Karnataka), and Global editions</small>
+              <small>Includes Karnataka, Mangalore, and Global editions</small>
             </span>
             <span className="setting-row__value">
               {preferences.region}
@@ -2187,7 +2420,7 @@ function SettingsPage({
             </span>
             <span className="sync-row__action">
               {isRefreshing ? "Syncing…" : "Refresh now"}
-              <RefreshCw size={13} className={isRefreshing ? "is-spinning" : ""} />
+              <OrbitSpinner size={15} active={isRefreshing} />
             </span>
           </button>
         </div>
@@ -2196,7 +2429,7 @@ function SettingsPage({
       <section className="settings-group">
         <h2 className="settings-label">Optional Free News API Key</h2>
         <p className="settings-helper">
-          Orbit already pulls Mangalore (Daijiworld & Karnataka), India, Tech, and World news free without a key. Optionally add a free GNews or NewsData.io key for extra coverage.
+          Orbit already pulls Karnataka (Udayavani), Mangalore (Daijiworld), Tech, and World news free without a key. Optionally add a free GNews or NewsData.io key for extra coverage.
         </p>
         <div className="settings-card settings-card--padded">
           <div className="api-provider-row">
@@ -2401,6 +2634,18 @@ function SettingsPage({
 
           <div className="setting-row">
             <span className="setting-row__copy">
+              <strong>Live news notifications</strong>
+              <small>Check in background & alert when new stories arrive</small>
+            </span>
+            <Toggle
+              checked={preferences.backgroundNewsAlerts}
+              onChange={(enabled) => void onBackgroundAlerts(enabled)}
+              label="Live news notifications"
+            />
+          </div>
+
+          <div className="setting-row">
+            <span className="setting-row__copy">
               <strong>Daily reminder</strong>
               <small>Morning notification on Android</small>
             </span>
@@ -2419,7 +2664,10 @@ function SettingsPage({
               <input
                 type="time"
                 value={preferences.reminderTime}
-                onChange={(event) => onPatch({ reminderTime: event.target.value })}
+                onChange={(event) => {
+                  smartHaptic.selection();
+                  onPatch({ reminderTime: event.target.value });
+                }}
               />
             </label>
           )}
@@ -2443,6 +2691,7 @@ function SettingsPage({
             target="_blank"
             rel="noopener noreferrer"
             className="about-link"
+            onClick={() => smartHaptic.tap()}
           >
             yashwathr
           </a>
@@ -2455,7 +2704,7 @@ function SettingsPage({
 
 const GITHUB_OWNER = "yashwathr";
 const GITHUB_REPO = "OrbitNews";
-const CURRENT_VERSION = "2.5.2";
+const CURRENT_VERSION = "2.5.3";
 
 interface GitHubReleaseResponse {
   tag_name?: string;
@@ -2570,7 +2819,10 @@ function UpdateSection() {
   }, []);
 
   useEffect(() => {
-    void checkForUpdate();
+    const timer = window.setTimeout(() => {
+      void checkForUpdate();
+    }, 200);
+    return () => window.clearTimeout(timer);
   }, [checkForUpdate]);
 
   const hasUpdate = latest != null && isNewerVersion(latest.tag, CURRENT_VERSION);
@@ -2661,12 +2913,12 @@ function UpdateSection() {
         >
           {checking ? (
             <>
-              <RefreshCw size={14} className="is-spinning" />
+              <OrbitSpinner size={15} active />
               Checking GitHub…
             </>
           ) : (
             <>
-              <RefreshCw size={14} />
+              <OrbitSpinner size={15} />
               Check GitHub for updates
             </>
           )}
@@ -2677,11 +2929,12 @@ function UpdateSection() {
         <div>
           <button
             className="update-github-link"
-            onClick={() =>
+            onClick={() => {
+              smartHaptic.tap();
               void openUrl(
                 `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`
-              )
-            }
+              );
+            }}
           >
             <GithubIcon size={14} />
             View all releases on GitHub

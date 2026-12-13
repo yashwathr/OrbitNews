@@ -8,7 +8,7 @@ export function setHapticsEnabled(enabled: boolean): void {
   hapticsEnabled = enabled;
 }
 
-function canFire(minIntervalMs = 24): boolean {
+function canFire(minIntervalMs = 16): boolean {
   if (!hapticsEnabled) return false;
   const now = Date.now();
   if (now - lastHapticAt < minIntervalMs) return false;
@@ -26,8 +26,12 @@ function webVibrate(pattern: number | number[]): void {
   }
 }
 
-async function impact(style: ImpactStyle, webMs: number): Promise<void> {
-  if (!canFire()) return;
+async function impact(
+  style: ImpactStyle,
+  webMs: number,
+  minIntervalMs = 16
+): Promise<void> {
+  if (!canFire(minIntervalMs)) return;
   if (Capacitor.isNativePlatform()) {
     try {
       await Haptics.impact({ style });
@@ -40,7 +44,7 @@ async function impact(style: ImpactStyle, webMs: number): Promise<void> {
 }
 
 async function notifyHaptic(type: NotificationType, webPattern: number[]): Promise<void> {
-  if (!canFire(40)) return;
+  if (!canFire(32)) return;
   if (Capacitor.isNativePlatform()) {
     try {
       await Haptics.notification({ type });
@@ -52,23 +56,15 @@ async function notifyHaptic(type: NotificationType, webPattern: number[]): Promi
   webVibrate(webPattern);
 }
 
-async function selection(): Promise<void> {
-  if (!canFire(20)) return;
-  if (Capacitor.isNativePlatform()) {
-    try {
-      await Haptics.selectionChanged();
-      return;
-    } catch {
-      // Fallback below
-    }
-  }
-  webVibrate(8);
-}
-
 export const smartHaptic = {
-  /** Subtle tick for tab/filter/segmented-control switching */
+  /** Instant crisp tick for bottom navigation bar contact */
+  nav(): void {
+    void impact(ImpactStyle.Light, 10, 8);
+  },
+
+  /** Subtle tick for category tabs, segmented controls, and topic chips */
   selection(): void {
-    void selection();
+    void impact(ImpactStyle.Light, 8, 12);
   },
 
   /** Dynamic impact scaled to article depth (readMinutes) */
@@ -85,7 +81,7 @@ export const smartHaptic = {
   /** Distinct feel when saving vs removing a bookmark */
   bookmark(saved: boolean): void {
     if (saved) {
-      if (!canFire(30)) return;
+      if (!canFire(24)) return;
       if (Capacitor.isNativePlatform()) {
         void Haptics.impact({ style: ImpactStyle.Medium }).then(() =>
           window.setTimeout(() => {
@@ -107,7 +103,7 @@ export const smartHaptic = {
 
   /** Pull-to-refresh detent when crossing the release threshold */
   pullDetent(ready: boolean): void {
-    void impact(ready ? ImpactStyle.Medium : ImpactStyle.Light, ready ? 16 : 7);
+    void impact(ready ? ImpactStyle.Medium : ImpactStyle.Light, ready ? 16 : 7, 24);
   },
 
   /** Dynamic feed / update completion cue */
@@ -120,7 +116,7 @@ export const smartHaptic = {
 
   /** Dynamic progressive feedback for the 5-article daily reading ritual */
   ritualStep(count: number, goal = 5): void {
-    if (!canFire(40)) return;
+    if (!canFire(32)) return;
     if (count >= goal) {
       if (Capacitor.isNativePlatform()) {
         void Haptics.notification({ type: NotificationType.Success }).then(() =>
@@ -134,14 +130,14 @@ export const smartHaptic = {
       return;
     }
     if (count >= goal - 1) {
-      void impact(ImpactStyle.Medium, 16);
+      void impact(ImpactStyle.Medium, 16, 20);
     } else {
-      void impact(ImpactStyle.Light, 10);
+      void impact(ImpactStyle.Light, 10, 20);
     }
   },
 
-  /** Light tactile press for sheets, buttons, and external links */
+  /** Light tactile press for popovers, buttons, and external links */
   tap(): void {
-    void impact(ImpactStyle.Light, 10);
+    void impact(ImpactStyle.Light, 10, 12);
   },
 };
