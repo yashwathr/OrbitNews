@@ -1,4 +1,5 @@
-<img width="2688" height="1512" alt="Gemini_Generated_Image_td1xi2td1xi2td1x" src="https://github.com/user-attachments/assets/c8442346-6f35-43f3-9641-8a08f8cfa8b6" />
+<img width="781" height="338" alt="image" src="https://github.com/user-attachments/assets/80f3aa98-3c52-4ffb-a62c-6ac83932fbbe" />
+
 
 # Orbit News
 
