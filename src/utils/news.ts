@@ -75,49 +75,13 @@ export const GOOGLE_TOPIC_CODES: Record<StoryCategory, string> = {
   Culture: "ENTERTAINMENT",
 };
 
-const PEXELS_BASES: Record<StoryCategory, string[]> = {
-  Mangalore: [
-    "https://images.pexels.com/photos/11682403/pexels-photo-11682403.jpeg",
-    "https://images.pexels.com/photos/11266073/pexels-photo-11266073.jpeg",
-  ],
-  Karnataka: [
-    "https://images.pexels.com/photos/11682403/pexels-photo-11682403.jpeg",
-    "https://images.pexels.com/photos/11266073/pexels-photo-11266073.jpeg",
-  ],
-  World: [
-    "https://images.pexels.com/photos/11266073/pexels-photo-11266073.jpeg",
-    "https://images.pexels.com/photos/11682403/pexels-photo-11682403.jpeg",
-  ],
-  Politics: [
-    "https://images.pexels.com/photos/11682403/pexels-photo-11682403.jpeg",
-  ],
-  Science: [
-    "https://images.pexels.com/photos/38622750/pexels-photo-38622750.jpeg",
-  ],
-  Technology: [
-    "https://images.pexels.com/photos/8851605/pexels-photo-8851605.jpeg",
-  ],
-  Business: [
-    "https://images.pexels.com/photos/14306535/pexels-photo-14306535.jpeg",
-  ],
-  Culture: [
-    "https://images.pexels.com/photos/38455471/pexels-photo-38455471.jpeg",
-  ],
-};
-
-function pexelsUrl(base: string, width: number, height: number): string {
-  return `${base}?auto=compress&cs=tinysrgb&fit=crop&w=${width}&h=${height}`;
-}
-
 export function fallbackImages(
-  category: StoryCategory,
-  seed: number
+  _category: StoryCategory,
+  _seed: number
 ): { image: string; thumbImage: string } {
-  const pool = PEXELS_BASES[category] ?? PEXELS_BASES.World;
-  const base = pool[Math.abs(seed) % pool.length];
   return {
-    image: pexelsUrl(base, 960, 600),
-    thumbImage: pexelsUrl(base, 960, 600),
+    image: "",
+    thumbImage: "",
   };
 }
 
@@ -157,7 +121,7 @@ export const SAMPLE_STORIES: Story[] = [
     category: "Karnataka",
     source: "ORBIT WIRE",
     ...fallbackImages("Karnataka", 0),
-    hasRealImage: true,
+    hasRealImage: false,
     publishedAt: sampleAge(6),
     url: "https://udayavani.com/english",
     readMinutes: 2,
@@ -170,7 +134,7 @@ export const SAMPLE_STORIES: Story[] = [
     category: "Technology",
     source: "TECH WIRE",
     ...fallbackImages("Technology", 0),
-    hasRealImage: true,
+    hasRealImage: false,
     publishedAt: sampleAge(18),
     url: "https://techcrunch.com/",
     readMinutes: 4,
@@ -183,7 +147,7 @@ export const SAMPLE_STORIES: Story[] = [
     category: "Business",
     source: "MARKETS",
     ...fallbackImages("Business", 0),
-    hasRealImage: true,
+    hasRealImage: false,
     publishedAt: sampleAge(34),
     url: "https://www.thehindu.com/business/",
     readMinutes: 3,
@@ -196,7 +160,7 @@ export const SAMPLE_STORIES: Story[] = [
     category: "Science",
     source: "SCIENCE",
     ...fallbackImages("Science", 0),
-    hasRealImage: true,
+    hasRealImage: false,
     publishedAt: sampleAge(52),
     url: "https://www.spaceflightnewsapi.net/",
     readMinutes: 4,
@@ -1444,11 +1408,30 @@ function deduplicateAndInterleave(buckets: Story[][]): Story[] {
   }
 
   // Round-robin interleave across buckets so every category (Karnataka, Tech, World, etc.) appears right at the top
+  // Also deduplicate identical image URLs so the same photo never repeats across cards.
   const interleaved: Story[] = [];
+  const seenImages = new Set<string>();
   const maxLen = Math.max(0, ...cleanBuckets.map((b) => b.length));
   for (let i = 0; i < maxLen; i += 1) {
     for (const bucket of cleanBuckets) {
-      if (bucket[i]) interleaved.push(bucket[i]);
+      const story = bucket[i];
+      if (!story) continue;
+      const imgUrl = story.image?.trim() ?? "";
+      const isStockFallback = imgUrl.includes("images.pexels.com/photos/");
+      const imgKey = imgUrl
+        .split("?")[0]
+        .toLowerCase();
+      if (!story.hasRealImage || !imgUrl || isStockFallback || seenImages.has(imgKey)) {
+        interleaved.push({
+          ...story,
+          image: "",
+          thumbImage: "",
+          hasRealImage: false,
+        });
+      } else {
+        seenImages.add(imgKey);
+        interleaved.push(story);
+      }
     }
   }
   return interleaved;

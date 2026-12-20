@@ -1,5 +1,8 @@
-import { Capacitor } from "@capacitor/core";
-import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+
+const OrbitHaptics = registerPlugin<{
+  hapticTick: (opts: { kind: "tick" | "confirm" }) => Promise<void>;
+}>("OrbitBackground");
 
 let hapticsEnabled = true;
 let lastHapticAt = 0;
@@ -8,7 +11,7 @@ export function setHapticsEnabled(enabled: boolean): void {
   hapticsEnabled = enabled;
 }
 
-function canFire(minIntervalMs = 16): boolean {
+function canFire(minIntervalMs = 28): boolean {
   if (!hapticsEnabled) return false;
   const now = Date.now();
   if (now - lastHapticAt < minIntervalMs) return false;
@@ -16,128 +19,70 @@ function canFire(minIntervalMs = 16): boolean {
   return true;
 }
 
-function webVibrate(pattern: number | number[]): void {
+function webVibrate(ms: number): void {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
     try {
-      navigator.vibrate(pattern);
+      navigator.vibrate(ms);
     } catch {
       // Ignore browser restrictions
     }
   }
 }
 
-async function impact(
-  style: ImpactStyle,
-  webMs: number,
-  minIntervalMs = 16
-): Promise<void> {
+function microTick(kind: "tick" | "confirm" = "tick", minIntervalMs = 28): void {
   if (!canFire(minIntervalMs)) return;
   if (Capacitor.isNativePlatform()) {
-    try {
-      await Haptics.impact({ style });
-      return;
-    } catch {
-      // Fallback below
-    }
+    void OrbitHaptics.hapticTick({ kind }).catch(() => {
+      webVibrate(kind === "confirm" ? 7 : 4);
+    });
+    return;
   }
-  webVibrate(webMs);
-}
-
-async function notifyHaptic(type: NotificationType, webPattern: number[]): Promise<void> {
-  if (!canFire(32)) return;
-  if (Capacitor.isNativePlatform()) {
-    try {
-      await Haptics.notification({ type });
-      return;
-    } catch {
-      // Fallback below
-    }
-  }
-  webVibrate(webPattern);
+  webVibrate(kind === "confirm" ? 7 : 4);
 }
 
 export const smartHaptic = {
-  /** Instant crisp tick for bottom navigation bar contact */
+  /** Whisper-light tick for bottom navigation bar */
   nav(): void {
-    void impact(ImpactStyle.Light, 10, 8);
+    microTick("tick", 24);
   },
 
-  /** Subtle tick for category tabs, segmented controls, and topic chips */
+  /** Crisp micro-tick for category tabs, segmented controls, and topic chips */
   selection(): void {
-    void impact(ImpactStyle.Light, 8, 12);
+    microTick("tick", 24);
   },
 
-  /** Dynamic impact scaled to article depth (readMinutes) */
-  openStory(readMinutes: number): void {
-    if (readMinutes >= 6) {
-      void impact(ImpactStyle.Heavy, 20);
-    } else if (readMinutes >= 3) {
-      void impact(ImpactStyle.Medium, 14);
-    } else {
-      void impact(ImpactStyle.Light, 9);
-    }
+  /** Short light tick when opening an article */
+  openStory(_readMinutes: number): void {
+    microTick("tick", 32);
   },
 
-  /** Distinct feel when saving vs removing a bookmark */
+  /** Crisp confirmation tick when saving, light tick when removing */
   bookmark(saved: boolean): void {
-    if (saved) {
-      if (!canFire(24)) return;
-      if (Capacitor.isNativePlatform()) {
-        void Haptics.impact({ style: ImpactStyle.Medium }).then(() =>
-          window.setTimeout(() => {
-            void Haptics.impact({ style: ImpactStyle.Light });
-          }, 70)
-        );
-      } else {
-        webVibrate([14, 45, 10]);
-      }
-    } else {
-      void impact(ImpactStyle.Light, 8);
-    }
+    microTick(saved ? "confirm" : "tick", 32);
   },
 
-  /** Crisp toggle feedback: firmer when turning ON, lighter when turning OFF */
+  /** Light iOS-style switch tick */
   toggle(nextOn: boolean): void {
-    void impact(nextOn ? ImpactStyle.Medium : ImpactStyle.Light, nextOn ? 15 : 8);
+    microTick(nextOn ? "confirm" : "tick", 28);
   },
 
-  /** Pull-to-refresh detent when crossing the release threshold */
+  /** Soft detent when crossing pull-to-refresh threshold */
   pullDetent(ready: boolean): void {
-    void impact(ready ? ImpactStyle.Medium : ImpactStyle.Light, ready ? 16 : 7, 24);
+    microTick(ready ? "confirm" : "tick", 48);
   },
 
-  /** Dynamic feed / update completion cue */
+  /** Subtle completion tick */
   outcome(success: boolean): void {
-    void notifyHaptic(
-      success ? NotificationType.Success : NotificationType.Warning,
-      success ? [12, 40, 18] : [25, 50, 25]
-    );
+    microTick(success ? "confirm" : "tick", 60);
   },
 
-  /** Dynamic progressive feedback for the 5-article daily reading ritual */
+  /** Short progressive tick for the daily reading ritual */
   ritualStep(count: number, goal = 5): void {
-    if (!canFire(32)) return;
-    if (count >= goal) {
-      if (Capacitor.isNativePlatform()) {
-        void Haptics.notification({ type: NotificationType.Success }).then(() =>
-          window.setTimeout(() => {
-            void Haptics.impact({ style: ImpactStyle.Heavy });
-          }, 120)
-        );
-      } else {
-        webVibrate([18, 50, 22, 50, 35]);
-      }
-      return;
-    }
-    if (count >= goal - 1) {
-      void impact(ImpactStyle.Medium, 16, 20);
-    } else {
-      void impact(ImpactStyle.Light, 10, 20);
-    }
+    microTick(count >= goal ? "confirm" : "tick", 60);
   },
 
-  /** Light tactile press for popovers, buttons, and external links */
+  /** Light tactile press for buttons and links */
   tap(): void {
-    void impact(ImpactStyle.Light, 10, 12);
+    microTick("tick", 28);
   },
 };

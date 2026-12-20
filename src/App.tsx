@@ -22,7 +22,9 @@ import {
   Share2,
   Smartphone,
   Sparkles,
+  Square,
   Sun,
+  Volume2,
   WifiOff,
   X,
 } from "lucide-react";
@@ -55,7 +57,6 @@ import {
   STORY_CATEGORIES,
   ageLabel,
   createDefaultRitual,
-  fallbackImages,
   fetchArticleExcerpt,
   fetchComprehensiveFeed,
   fetchTopicFeed,
@@ -70,6 +71,12 @@ const OrbitBackground = registerPlugin<{
   setBackgroundAlertsEnabled: (opts: { enabled: boolean }) => Promise<{ enabled: boolean }>;
   seedKnownHeadlines: (opts: { urls: string[] }) => Promise<{ count: number }>;
   getBackgroundAlertsStatus: () => Promise<{ enabled: boolean; permissionGranted: boolean }>;
+  speakText: (opts: { text: string }) => Promise<void>;
+  stopSpeech: () => Promise<void>;
+  addListener: (
+    eventName: "ttsState",
+    listenerFunc: (state: { speaking: boolean }) => void
+  ) => Promise<{ remove: () => Promise<void> }>;
 }>("OrbitBackground");
 
 const QUICK_SEARCH_TOPICS = [
@@ -89,14 +96,27 @@ function getCachedFeed(): CachedFeed | null {
     if (!value) return null;
     const parsed = JSON.parse(value) as CachedFeed;
     if (!Array.isArray(parsed.stories) || parsed.stories.length === 0) return null;
+    const seenImages = new Set<string>();
     return {
       ...parsed,
       region: parsed.region === "India" ? "Karnataka" : parsed.region,
-      stories: parsed.stories.map((story) =>
-        (story.category as string) === "India"
-          ? { ...story, category: "Karnataka" }
-          : story
-      ),
+      stories: parsed.stories.map((story) => {
+        const normalizedCategory =
+          (story.category as string) === "India" ? "Karnataka" : story.category;
+        const imgUrl = story.image?.trim() ?? "";
+        const isStockFallback = imgUrl.includes("images.pexels.com/photos/");
+        const imgKey = imgUrl.split("?")[0].toLowerCase();
+        const shouldStripImage =
+          !story.hasRealImage || !imgUrl || isStockFallback || seenImages.has(imgKey);
+        if (!shouldStripImage && imgKey) seenImages.add(imgKey);
+        return {
+          ...story,
+          category: normalizedCategory,
+          image: shouldStripImage ? "" : imgUrl,
+          thumbImage: shouldStripImage ? "" : story.thumbImage || imgUrl,
+          hasRealImage: !shouldStripImage,
+        };
+      }),
     };
   } catch {
     return null;
@@ -394,23 +414,15 @@ const LeadStory = memo(function LeadStory({
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
 }) {
-  const [imgStage, setImgStage] = useState<"primary" | "fallback" | "hidden">("primary");
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
-    setImgStage("primary");
+    setImgFailed(false);
   }, [story.image, story.id]);
 
-  const fallbackImg = useMemo(
-    () => fallbackImages(story.category, 0).image,
-    [story.category]
-  );
   const activeImage =
-    imgStage === "primary"
-      ? story.image || fallbackImg
-      : imgStage === "fallback"
-        ? fallbackImg
-        : "";
-  const showImage = Boolean(activeImage && imgStage !== "hidden");
+    !imgFailed && story.hasRealImage && story.image ? story.image : "";
+  const showImage = Boolean(activeImage);
 
   return (
     <article
@@ -433,11 +445,7 @@ const LeadStory = memo(function LeadStory({
             className="lead-story__image"
             decoding="async"
             fetchPriority="high"
-            onError={() =>
-              setImgStage((prev) =>
-                prev === "primary" && activeImage !== fallbackImg ? "fallback" : "hidden"
-              )
-            }
+            onError={() => setImgFailed(true)}
           />
           <div className="lead-story__scrim" aria-hidden="true" />
         </div>
@@ -472,26 +480,18 @@ const StoryRow = memo(function StoryRow({
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
 }) {
-  const [imgStage, setImgStage] = useState<"primary" | "fallback" | "hidden">("primary");
+  const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
-    setImgStage("primary");
+    setImgFailed(false);
   }, [story.image, story.id]);
 
-  const fallbackImg = useMemo(
-    () => fallbackImages(story.category, 0).image,
-    [story.category]
-  );
   const activeImage =
-    imgStage === "primary"
-      ? story.image || fallbackImg
-      : imgStage === "fallback"
-        ? fallbackImg
-        : "";
-  const showImage = Boolean(activeImage && imgStage !== "hidden");
+    !imgFailed && story.hasRealImage && story.image ? story.image : "";
+  const showImage = Boolean(activeImage);
 
   return (
-    <article className="story-card">
+    <article className={`story-card ${showImage ? "" : "story-card--text"}`}>
       <div
         className="story-card__clickable"
         onClick={() => onOpen(story)}
@@ -509,13 +509,8 @@ const StoryRow = memo(function StoryRow({
             <img
               src={activeImage}
               alt=""
-              loading="lazy"
               decoding="async"
-              onError={() =>
-                setImgStage((prev) =>
-                  prev === "primary" && activeImage !== fallbackImg ? "fallback" : "hidden"
-                )
-              }
+              onError={() => setImgFailed(true)}
             />
           </div>
         )}
@@ -611,11 +606,27 @@ const NavButton = memo(function NavButton({
   onClick: () => void;
   badge?: number;
 }) {
+  const handledByPointerRef = useRef(0);
+
   return (
     <button
+      type="button"
       className={`nav-button ${active ? "nav-button--active" : ""}`}
-      onPointerDown={() => smartHaptic.nav()}
-      onClick={onClick}
+      onPointerDown={(event) => {
+        if (event.button !== 0 && event.pointerType === "mouse") return;
+        handledByPointerRef.current = Date.now();
+        smartHaptic.nav();
+        onClick();
+      }}
+      onClick={(event) => {
+        // Ignore the synthetic click fired right after pointerDown; keep keyboard activation working.
+        if (Date.now() - handledByPointerRef.current < 650) {
+          event.preventDefault();
+          return;
+        }
+        smartHaptic.nav();
+        onClick();
+      }}
       aria-current={active ? "page" : undefined}
     >
       <span className="nav-button__icon">
@@ -1359,7 +1370,14 @@ function App() {
   };
 
   const onTouchStart = (event: React.TouchEvent<HTMLElement>) => {
-    if (selectedStory || searchOpen || regionSheetOpen || refreshLock.current) {
+    const target = event.target as Element | null;
+    if (
+      selectedStory ||
+      searchOpen ||
+      regionSheetOpen ||
+      refreshLock.current ||
+      target?.closest(".bottom-nav, .topbar-shell, .region-popover")
+    ) {
       touchStartY.current = null;
       return;
     }
@@ -1371,14 +1389,20 @@ function App() {
 
   const onTouchMove = (event: React.TouchEvent<HTMLElement>) => {
     if (touchStartY.current === null || refreshLock.current) return;
-    if (window.scrollY > 2) {
+    const delta = (event.touches[0]?.clientY ?? 0) - touchStartY.current;
+    if (delta < 0) {
+      // User is scrolling down into the feed — disengage pull-to-refresh immediately.
       touchStartY.current = null;
-      resetPullVisual();
+      if (pullDistanceRef.current > 0) resetPullVisual();
       return;
     }
-    const delta = (event.touches[0]?.clientY ?? 0) - touchStartY.current;
-    if (delta <= 10) {
-      resetPullVisual();
+    if (delta <= 12) {
+      if (pullDistanceRef.current > 0) resetPullVisual();
+      return;
+    }
+    if (window.scrollY > 2) {
+      touchStartY.current = null;
+      if (pullDistanceRef.current > 0) resetPullVisual();
       return;
     }
     const damped = Math.min(88, (delta - 10) * 0.55);
@@ -1555,7 +1579,14 @@ function App() {
         </span>
       </div>
 
-      <main key={pageKey} className="app-content page-enter">
+      <main
+        key={pageKey}
+        className={`app-content page-enter ${
+          !selectedStory && !searchOpen && (activeTab === "home" || activeTab === "discover")
+            ? "app-content--with-topics"
+            : "app-content--compact"
+        }`}
+      >
         {selectedStory ? (
           <ArticlePage
             story={selectedStory}
@@ -2150,13 +2181,29 @@ function ArticlePage({
   savedIdSet: Set<string>;
   onRelatedBookmark: (story: Story) => void;
 }) {
-  const [imgStage, setImgStage] = useState<"primary" | "fallback" | "hidden">("primary");
+  const [imgFailed, setImgFailed] = useState(false);
   const [extractedBody, setExtractedBody] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+
+  const stopAudio = useCallback(() => {
+    setIsSpeaking(false);
+    if (Capacitor.isNativePlatform()) {
+      void OrbitBackground.stopSpeech().catch(() => {});
+    } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    setImgStage("primary");
+    setImgFailed(false);
     setExtractedBody(null);
+    stopAudio();
 
     const existingLen = (story.content || story.summary || "").length;
     if (existingLen >= 420 || !Capacitor.isNativePlatform()) return;
@@ -2174,19 +2221,47 @@ function ArticlePage({
     return () => {
       cancelled = true;
     };
-  }, [story]);
+  }, [stopAudio, story]);
 
-  const fallbackImg = useMemo(
-    () => fallbackImages(story.category, 0).image,
-    [story.category]
-  );
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    void OrbitBackground.addListener("ttsState", (state) => {
+      if (!state.speaking) setIsSpeaking(false);
+    }).then((h) => {
+      handle = h;
+    });
+    return () => {
+      stopAudio();
+      if (handle) void handle.remove();
+    };
+  }, [stopAudio]);
+
+  useEffect(() => {
+    let rafId = 0;
+    const updateProgress = () => {
+      rafId = 0;
+      const doc = document.documentElement;
+      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${ratio})`;
+      }
+    };
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(updateProgress);
+    };
+    updateProgress();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [story.id, extractedBody]);
+
   const activeImage =
-    imgStage === "primary"
-      ? story.image || fallbackImg
-      : imgStage === "fallback"
-        ? fallbackImg
-        : "";
-  const showImage = Boolean(activeImage && imgStage !== "hidden");
+    !imgFailed && story.hasRealImage && story.image ? story.image : "";
+  const showImage = Boolean(activeImage);
   const bodyParagraphs = useMemo(() => {
     const raw = extractedBody || story.content || "";
     if (!raw) return [];
@@ -2196,8 +2271,44 @@ function ArticlePage({
       .filter((p) => p.length > 0 && p !== story.summary);
   }, [extractedBody, story.content, story.summary]);
 
+  const toggleListen = useCallback(() => {
+    smartHaptic.tap();
+    if (isSpeaking) {
+      stopAudio();
+      return;
+    }
+    const speechText = [story.title, story.summary, ...bodyParagraphs]
+      .filter(Boolean)
+      .join(". ");
+    if (!speechText) return;
+    setIsSpeaking(true);
+    if (Capacitor.isNativePlatform()) {
+      void OrbitBackground.speakText({ text: speechText }).catch(() => {
+        setIsSpeaking(false);
+      });
+      return;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(speechText);
+        utter.rate = 0.98;
+        utter.onend = () => setIsSpeaking(false);
+        utter.onerror = () => setIsSpeaking(false);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setIsSpeaking(false);
+      }
+    } else {
+      setIsSpeaking(false);
+    }
+  }, [bodyParagraphs, isSpeaking, stopAudio, story.summary, story.title]);
+
   return (
     <article className="article-page">
+      <div className="article-progress-track" aria-hidden="true">
+        <div ref={progressBarRef} className="article-progress-bar" />
+      </div>
       <div className="article-meta">
         <span className="story-cat">{story.category}</span>
         <span>·</span>
@@ -2218,11 +2329,7 @@ function ArticlePage({
             alt=""
             className="article-image"
             decoding="async"
-            onError={() =>
-              setImgStage((prev) =>
-                prev === "primary" && activeImage !== fallbackImg ? "fallback" : "hidden"
-              )
-            }
+            onError={() => setImgFailed(true)}
           />
         </figure>
       )}
@@ -2255,7 +2362,14 @@ function ArticlePage({
           <span>Read full story on {story.source}</span>
           <ArrowUpRight size={17} />
         </button>
-        <div className="article-secondary-actions">
+        <div className="article-secondary-actions article-secondary-actions--triple">
+          <button
+            className={`article-action ${isSpeaking ? "article-action--saved" : ""}`}
+            onClick={toggleListen}
+          >
+            {isSpeaking ? <Square size={14} fill="currentColor" /> : <Volume2 size={16} />}
+            <span>{isSpeaking ? "Stop" : "Listen"}</span>
+          </button>
           <button
             className={`article-action ${saved ? "article-action--saved" : ""}`}
             onClick={onBookmark}
@@ -2704,7 +2818,7 @@ function SettingsPage({
 
 const GITHUB_OWNER = "yashwathr";
 const GITHUB_REPO = "OrbitNews";
-const CURRENT_VERSION = "2.5.3";
+const CURRENT_VERSION = "2.5.4";
 
 interface GitHubReleaseResponse {
   tag_name?: string;
