@@ -91,7 +91,7 @@ Orbit/
 ├── public/
 │   └── icon.svg         # Orbit vector app mark
 ├── android/             # Capacitor Android native project
-├── capacitor.config.ts  # Capacitor app configuration (com.orbit.newsbriefing)
+├── capacitor.config.ts  # Capacitor app configuration (com.orbit.yashwathr)
 └── package.json
 ```
 
