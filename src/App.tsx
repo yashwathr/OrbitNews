@@ -1,13 +1,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  ArrowLeft,
   ArrowRight,
+  ArrowUp,
   ArrowUpRight,
   Bookmark,
   BookmarkCheck,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Compass,
   Download,
@@ -90,6 +92,34 @@ const QUICK_SEARCH_TOPICS = [
   "World",
 ];
 
+const GITHUB_OWNER = "yashwathr";
+const GITHUB_REPO = "OrbitNews";
+const CURRENT_VERSION = "2.6.0";
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function getTodayLabel(): string {
+  try {
+    return new Date().toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    });
+  } catch {
+    return "Today";
+  }
+}
+
+function isFreshStory(publishedAt: string): boolean {
+  const ts = new Date(publishedAt).getTime();
+  return Number.isFinite(ts) && Date.now() - ts <= 45 * 60_000;
+}
+
 function getCachedFeed(): CachedFeed | null {
   try {
     const value = localStorage.getItem(FEED_CACHE_KEY);
@@ -161,7 +191,7 @@ function useStoredValue<T>(
   return [value, setValue];
 }
 
-const OrbitLogo = memo(function OrbitLogo({ size = 24 }: { size?: number }) {
+const OrbitLogo = memo(function OrbitLogo({ size = 26 }: { size?: number }) {
   return (
     <svg
       className="orbit-logo-svg"
@@ -264,12 +294,7 @@ const LaunchSplash = memo(function LaunchSplash({
     >
       <div className="launch-splash__stage">
         <div className="launch-logo">
-          {/* Outer orbital track */}
-          <svg
-            className="launch-logo__halo"
-            viewBox="0 0 132 132"
-            fill="none"
-          >
+          <svg className="launch-logo__halo" viewBox="0 0 132 132" fill="none">
             <circle
               cx="66"
               cy="66"
@@ -288,13 +313,7 @@ const LaunchSplash = memo(function LaunchSplash({
               strokeOpacity="0.22"
             />
           </svg>
-
-          {/* Spinning & zooming Orbit O-emblem */}
-          <svg
-            className="launch-logo__emblem"
-            viewBox="0 0 96 96"
-            fill="none"
-          >
+          <svg className="launch-logo__emblem" viewBox="0 0 96 96" fill="none">
             <g transform="rotate(-30 47 48.5)">
               <path
                 d="M 22 48.5 A 25 8.8 0 0 1 66.8 43.2"
@@ -321,13 +340,7 @@ const LaunchSplash = memo(function LaunchSplash({
               />
             </g>
           </svg>
-
-          {/* Revolving Chrome Yellow satellite beacon */}
-          <svg
-            className="launch-logo__beacon"
-            viewBox="0 0 96 96"
-            fill="none"
-          >
+          <svg className="launch-logo__beacon" viewBox="0 0 96 96" fill="none">
             <circle
               cx="68.65"
               cy="36"
@@ -338,7 +351,6 @@ const LaunchSplash = memo(function LaunchSplash({
             />
           </svg>
         </div>
-
         <div className="launch-splash__wordmark">
           <span>Orbit</span>
           <i className="launch-splash__rule" />
@@ -348,7 +360,7 @@ const LaunchSplash = memo(function LaunchSplash({
   );
 });
 
-const CategoryTabs = memo(function CategoryTabs({
+const CategoryPills = memo(function CategoryPills({
   value,
   onChange,
 }: {
@@ -356,7 +368,7 @@ const CategoryTabs = memo(function CategoryTabs({
   onChange: (category: FeedFilter) => void;
 }) {
   return (
-    <div className="topic-tabs" role="tablist" aria-label="News categories">
+    <div className="topic-pills" role="tablist" aria-label="News categories">
       {CATEGORIES.map((category) => {
         const active = value === category;
         const label = category === "Technology" ? "Tech" : category;
@@ -364,7 +376,7 @@ const CategoryTabs = memo(function CategoryTabs({
           <button
             key={category}
             role="tab"
-            className={`topic-tab ${active ? "topic-tab--active" : ""}`}
+            className={`topic-pill ${active ? "topic-pill--active" : ""}`}
             onClick={() => onChange(category)}
             aria-selected={active}
           >
@@ -376,43 +388,20 @@ const CategoryTabs = memo(function CategoryTabs({
   );
 });
 
-const BookmarkButton = memo(function BookmarkButton({
-  saved,
-  onClick,
-  compact = false,
-}: {
-  saved: boolean;
-  onClick: () => void;
-  compact?: boolean;
-}) {
-  const Icon = saved ? BookmarkCheck : Bookmark;
-  return (
-    <button
-      className={`bookmark-btn ${compact ? "bookmark-btn--compact" : ""} ${
-        saved ? "bookmark-btn--saved" : ""
-      }`}
-      onClick={(event) => {
-        event.stopPropagation();
-        onClick();
-      }}
-      aria-label={saved ? "Remove bookmark" : "Save story"}
-      title={saved ? "Remove bookmark" : "Save story"}
-    >
-      <Icon size={compact ? 17 : 19} strokeWidth={1.8} />
-    </button>
-  );
-});
-
 const LeadStory = memo(function LeadStory({
   story,
   saved,
+  read,
   onOpen,
   onBookmark,
+  onShare,
 }: {
   story: Story;
   saved: boolean;
+  read: boolean;
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
+  onShare: (story: Story) => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -423,10 +412,11 @@ const LeadStory = memo(function LeadStory({
   const activeImage =
     !imgFailed && story.hasRealImage && story.image ? story.image : "";
   const showImage = Boolean(activeImage);
+  const fresh = isFreshStory(story.publishedAt);
 
   return (
     <article
-      className={`lead-story ${showImage ? "lead-story--blended" : "lead-story--text"}`}
+      className={`lead-story ${showImage ? "" : "lead-story--text"}`}
       onClick={() => onOpen(story)}
       role="button"
       tabIndex={0}
@@ -447,22 +437,56 @@ const LeadStory = memo(function LeadStory({
             fetchPriority="high"
             onError={() => setImgFailed(true)}
           />
-          <div className="lead-story__scrim" aria-hidden="true" />
         </div>
       )}
       <div className="lead-story__body">
-        <div className="lead-story__meta">
-          <span className="story-cat">{story.category}</span>
-          <span>·</span>
+        <div className="story-meta">
+          <span className="cat-chip">{story.category}</span>
           <span className="story-source">{story.source}</span>
           <span>·</span>
+          {fresh && <span className="fresh-dot" aria-label="Fresh" />}
           <span>{ageLabel(story.publishedAt)}</span>
         </div>
-        <h2 className="lead-story__title">{story.title}</h2>
+        <h2 className={`lead-story__title ${read ? "story-title--read" : ""}`}>
+          {story.title}
+        </h2>
         <p className="lead-story__summary">{story.summary}</p>
-        <div className="lead-story__footer">
-          <span className="lead-story__readtime">{story.readMinutes} min read</span>
-          <BookmarkButton saved={saved} onClick={() => onBookmark(story)} compact />
+        <div className="card-footer">
+          <div className="card-footer__meta">
+            <span>{story.readMinutes} min read</span>
+            {read && (
+              <span className="read-badge">
+                <Check size={11} />
+                Read
+              </span>
+            )}
+          </div>
+          <div className="card-footer__actions">
+            <button
+              className="icon-pill-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onShare(story);
+              }}
+              aria-label="Share story"
+            >
+              <Share2 size={16} strokeWidth={1.85} />
+            </button>
+            <button
+              className={`icon-pill-btn ${saved ? "icon-pill-btn--saved" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onBookmark(story);
+              }}
+              aria-label={saved ? "Remove bookmark" : "Save story"}
+            >
+              {saved ? (
+                <BookmarkCheck size={17} strokeWidth={1.9} />
+              ) : (
+                <Bookmark size={17} strokeWidth={1.85} />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </article>
@@ -472,13 +496,17 @@ const LeadStory = memo(function LeadStory({
 const StoryRow = memo(function StoryRow({
   story,
   saved,
+  read,
   onOpen,
   onBookmark,
+  onShare,
 }: {
   story: Story;
   saved: boolean;
+  read: boolean;
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
+  onShare: (story: Story) => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -489,6 +517,7 @@ const StoryRow = memo(function StoryRow({
   const activeImage =
     !imgFailed && story.hasRealImage && story.image ? story.image : "";
   const showImage = Boolean(activeImage);
+  const fresh = isFreshStory(story.publishedAt);
 
   return (
     <article className={`story-card ${showImage ? "" : "story-card--text"}`}>
@@ -515,20 +544,55 @@ const StoryRow = memo(function StoryRow({
           </div>
         )}
         <div className="story-card__body">
-          <div className="story-row__meta">
-            <span className="story-cat">{story.category}</span>
-            <span>·</span>
+          <div className="story-meta">
+            <span className="cat-chip">{story.category}</span>
             <span className="story-source">{story.source}</span>
             <span>·</span>
+            {fresh && <span className="fresh-dot" aria-label="Fresh" />}
             <span>{ageLabel(story.publishedAt)}</span>
           </div>
-          <h3 className="story-card__title">{story.title}</h3>
+          <h3 className={`story-card__title ${read ? "story-title--read" : ""}`}>
+            {story.title}
+          </h3>
           <p className="story-card__summary">{story.summary}</p>
         </div>
       </div>
-      <div className="story-card__bar">
-        <span className="story-row__time">{story.readMinutes} min read</span>
-        <BookmarkButton saved={saved} onClick={() => onBookmark(story)} compact />
+      <div className="card-footer">
+        <div className="card-footer__meta">
+          <span>{story.readMinutes} min read</span>
+          {read && (
+            <span className="read-badge">
+              <Check size={11} />
+              Read
+            </span>
+          )}
+        </div>
+        <div className="card-footer__actions">
+          <button
+            className="icon-pill-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              onShare(story);
+            }}
+            aria-label="Share story"
+          >
+            <Share2 size={15} strokeWidth={1.85} />
+          </button>
+          <button
+            className={`icon-pill-btn ${saved ? "icon-pill-btn--saved" : ""}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onBookmark(story);
+            }}
+            aria-label={saved ? "Remove bookmark" : "Save story"}
+          >
+            {saved ? (
+              <BookmarkCheck size={16} strokeWidth={1.9} />
+            ) : (
+              <Bookmark size={16} strokeWidth={1.85} />
+            )}
+          </button>
+        </div>
       </div>
     </article>
   );
@@ -619,7 +683,6 @@ const NavButton = memo(function NavButton({
         onClick();
       }}
       onClick={(event) => {
-        // Ignore the synthetic click fired right after pointerDown; keep keyboard activation working.
         if (Date.now() - handledByPointerRef.current < 650) {
           event.preventDefault();
           return;
@@ -640,6 +703,210 @@ const NavButton = memo(function NavButton({
   );
 });
 
+function DailyBriefSheet({
+  stories,
+  onClose,
+  onOpenStory,
+}: {
+  stories: Story[];
+  onClose: () => void;
+  onOpenStory: (story: Story) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const current = stories[index];
+
+  const stopBriefAudio = useCallback(() => {
+    setIsSpeaking(false);
+    if (Capacitor.isNativePlatform()) {
+      void OrbitBackground.stopSpeech().catch(() => {});
+    } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    void OrbitBackground.addListener("ttsState", (state) => {
+      if (!state.speaking) setIsSpeaking(false);
+    }).then((h) => {
+      handle = h;
+    });
+    return () => {
+      stopBriefAudio();
+      if (handle) void handle.remove();
+    };
+  }, [stopBriefAudio]);
+
+  const toggleListenBrief = () => {
+    smartHaptic.tap();
+    if (isSpeaking) {
+      stopBriefAudio();
+      return;
+    }
+    const script = stories
+      .map(
+        (s, i) =>
+          `Story ${i + 1}, ${s.category}. ${s.title}. ${s.summary}`
+      )
+      .join(" ... ");
+    if (!script) return;
+    setIsSpeaking(true);
+    if (Capacitor.isNativePlatform()) {
+      void OrbitBackground.speakText({ text: script }).catch(() => {
+        setIsSpeaking(false);
+      });
+      return;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(script);
+        utter.rate = 1.0;
+        utter.onend = () => setIsSpeaking(false);
+        utter.onerror = () => setIsSpeaking(false);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setIsSpeaking(false);
+      }
+    } else {
+      setIsSpeaking(false);
+    }
+  };
+
+  if (!current) return null;
+
+  return (
+    <div
+      className="sheet-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Daily 60-Second Brief"
+      onClick={() => {
+        smartHaptic.tap();
+        stopBriefAudio();
+        onClose();
+      }}
+    >
+      <div className="brief-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="brief-sheet__top">
+          <span className="brief-sheet__eyebrow">
+            <Sparkles size={14} />
+            60-Sec Brief · {stories.length} stories
+          </span>
+          <button
+            className="brief-sheet__close"
+            onClick={() => {
+              smartHaptic.tap();
+              stopBriefAudio();
+              onClose();
+            }}
+            aria-label="Close brief"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="brief-progress" role="tablist">
+          {stories.map((s, idx) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-label={`Brief story ${idx + 1}`}
+              className={`brief-progress__seg ${
+                idx <= index ? "brief-progress__seg--active" : ""
+              }`}
+              onClick={() => {
+                smartHaptic.selection();
+                setIndex(idx);
+              }}
+            />
+          ))}
+        </div>
+
+        {current.hasRealImage && current.image && (
+          <img
+            src={current.image}
+            alt=""
+            className="brief-card__media"
+            decoding="async"
+          />
+        )}
+
+        <div className="story-meta">
+          <span className="cat-chip">{current.category}</span>
+          <span className="story-source">{current.source}</span>
+          <span>·</span>
+          <span>{ageLabel(current.publishedAt)}</span>
+        </div>
+
+        <h2 className="brief-card__title">{current.title}</h2>
+        <p className="brief-card__summary">{current.summary}</p>
+
+        <div className="brief-sheet__actions">
+          <button
+            className={`article-action ${isSpeaking ? "article-action--saved" : ""}`}
+            onClick={toggleListenBrief}
+          >
+            {isSpeaking ? (
+              <Square size={14} fill="currentColor" />
+            ) : (
+              <Volume2 size={16} />
+            )}
+            <span>{isSpeaking ? "Stop audio" : "Listen all"}</span>
+          </button>
+          <button
+            className="primary-btn primary-btn--sm"
+            style={{ height: 42 }}
+            onClick={() => {
+              stopBriefAudio();
+              onClose();
+              onOpenStory(current);
+            }}
+          >
+            Read story
+            <ArrowUpRight size={15} />
+          </button>
+        </div>
+
+        <div className="brief-nav">
+          <button
+            onClick={() => {
+              smartHaptic.selection();
+              setIndex((prev) => Math.max(0, prev - 1));
+            }}
+            disabled={index === 0}
+          >
+            <ChevronLeft size={16} />
+            Prev
+          </button>
+          <span>
+            {index + 1} / {stories.length}
+          </span>
+          <button
+            onClick={() => {
+              smartHaptic.selection();
+              if (index < stories.length - 1) setIndex((prev) => prev + 1);
+              else {
+                stopBriefAudio();
+                onClose();
+              }
+            }}
+          >
+            {index < stories.length - 1 ? "Next" : "Done"}
+            {index < stories.length - 1 && <ChevronRight size={16} />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const cached = useMemo(() => getCachedFeed(), []);
   const [splashPhase, setSplashPhase] = useState<"active" | "leaving" | "done">("active");
@@ -652,9 +919,12 @@ function App() {
   const [loadingTopic, setLoadingTopic] = useState<StoryCategory | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>("home");
   const [activeFilter, setActiveFilter] = useState<FeedFilter>("For you");
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [selectedStory, setSelectedStory] = useState<Story | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [showTopPill, setShowTopPill] = useState(false);
   const [regionSheetOpen, setRegionSheetOpen] = useState(false);
   const [regionSheetClosing, setRegionSheetClosing] = useState(false);
   const [toast, setToast] = useState("");
@@ -689,12 +959,18 @@ function App() {
     preferences.region,
     setPreferences,
   ]);
+
   const [savedArchive, setSavedArchive] = useStoredValue<Story[]>(BOOKMARKS_KEY, []);
   const [rawRitual, setRawRitual] = useStoredValue<ReadingRitualState>(
     RITUAL_STORAGE_KEY,
     createDefaultRitual()
   );
   const ritual = useMemo(() => normalizeReadingRitual(rawRitual), [rawRitual]);
+  const readIdSet = useMemo(
+    () => new Set(ritual.readIdsToday),
+    [ritual.readIdsToday]
+  );
+
   const [online, setOnline] = useState(
     typeof navigator === "undefined" ? true : navigator.onLine
   );
@@ -722,7 +998,6 @@ function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const regionCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshLock = useRef(false);
-  const pullReadyRef = useRef(false);
   const hydratedTopicsRef = useRef<Set<string>>(new Set());
   const lastUpdatedRef = useRef<number | null>(lastUpdated);
   const onlineRef = useRef<boolean>(online);
@@ -732,7 +1007,13 @@ function App() {
     newsApiKey: preferences.newsApiKey,
   });
   const activeFilterRef = useRef<FeedFilter>(activeFilter);
-  const navStateRef = useRef({ activeTab, searchOpen, selectedStory, regionSheetOpen });
+  const navStateRef = useRef({
+    activeTab,
+    searchOpen,
+    selectedStory,
+    regionSheetOpen,
+    briefOpen,
+  });
 
   lastUpdatedRef.current = lastUpdated;
   onlineRef.current = online;
@@ -742,17 +1023,22 @@ function App() {
     newsApiKey: preferences.newsApiKey,
   };
   activeFilterRef.current = activeFilter;
-  navStateRef.current = { activeTab, searchOpen, selectedStory, regionSheetOpen };
+  navStateRef.current = {
+    activeTab,
+    searchOpen,
+    selectedStory,
+    regionSheetOpen,
+    briefOpen,
+  };
 
-  const touchStartY = useRef<number | null>(null);
-  const pullDistanceRef = useRef(0);
   const pullIndicatorRef = useRef<HTMLDivElement | null>(null);
   const pullLabelRef = useRef<HTMLSpanElement | null>(null);
+  const topSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const notify = useCallback((message: string) => {
     setToast(message);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(""), 2800);
+    toastTimer.current = setTimeout(() => setToast(""), 2600);
   }, []);
 
   const persistFeedCache = useCallback(
@@ -824,7 +1110,7 @@ function App() {
         }
         if (!quiet) {
           smartHaptic.outcome(true);
-          notify(`${combined.length} stories loaded (${region}).`);
+          notify(`Updated · ${combined.length} stories`);
         }
       } catch {
         setOnline(navigator.onLine);
@@ -832,7 +1118,7 @@ function App() {
           smartHaptic.outcome(false);
           notify(
             navigator.onLine
-              ? "Couldn't reach news feeds right now. Showing saved edition."
+              ? "Couldn't reach feeds. Showing saved edition."
               : "Offline. Showing saved edition."
           );
         }
@@ -843,6 +1129,108 @@ function App() {
     },
     [notify, persistFeedCache]
   );
+
+  // Native passive pull-to-refresh (zero React overhead during fling scrolling!)
+  useEffect(() => {
+    let startY: number | null = null;
+    let damped = 0;
+    let ready = false;
+
+    const resetVisual = () => {
+      damped = 0;
+      ready = false;
+      if (pullIndicatorRef.current) {
+        pullIndicatorRef.current.style.opacity = "";
+        pullIndicatorRef.current.style.visibility = "";
+        pullIndicatorRef.current.style.transform = "";
+      }
+    };
+
+    const onStart = (event: TouchEvent) => {
+      const state = navStateRef.current;
+      const target = event.target as Element | null;
+      if (
+        refreshLock.current ||
+        state.selectedStory ||
+        state.searchOpen ||
+        state.regionSheetOpen ||
+        state.briefOpen ||
+        window.scrollY > 2 ||
+        target?.closest(".bottom-nav, .topbar-shell, .region-popover, .brief-sheet")
+      ) {
+        startY = null;
+        return;
+      }
+      startY = event.touches[0]?.clientY ?? null;
+    };
+
+    const onMove = (event: TouchEvent) => {
+      if (startY === null || refreshLock.current) return;
+      const delta = (event.touches[0]?.clientY ?? 0) - startY;
+      if (delta <= 0) {
+        startY = null;
+        if (damped > 0) resetVisual();
+        return;
+      }
+      if (delta <= 14) return;
+      damped = Math.min(86, (delta - 14) * 0.52);
+      const isReady = damped >= 54;
+      if (isReady !== ready) {
+        ready = isReady;
+        smartHaptic.pullDetent(isReady);
+      }
+      if (pullIndicatorRef.current) {
+        const progress = Math.min(1, damped / 54);
+        pullIndicatorRef.current.style.visibility = "visible";
+        pullIndicatorRef.current.style.opacity = String(progress);
+        pullIndicatorRef.current.style.transform = `translate3d(-50%, ${Math.round(
+          damped * 0.42
+        )}px, 0)`;
+      }
+      if (pullLabelRef.current) {
+        pullLabelRef.current.textContent = isReady
+          ? "Release to refresh"
+          : "Pull to refresh";
+      }
+    };
+
+    const onEnd = () => {
+      const shouldRefresh = startY !== null && damped >= 54;
+      startY = null;
+      resetVisual();
+      if (shouldRefresh) {
+        smartHaptic.tap();
+        void refreshFeed();
+      }
+    };
+
+    window.addEventListener("touchstart", onStart, { passive: true });
+    window.addEventListener("touchmove", onMove, { passive: true });
+    window.addEventListener("touchend", onEnd, { passive: true });
+    window.addEventListener("touchcancel", onEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", onStart);
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", onEnd);
+      window.removeEventListener("touchcancel", onEnd);
+    };
+  }, [refreshFeed]);
+
+  // IntersectionObserver for the floating "↑ Top" pill (zero scroll event listener!)
+  useEffect(() => {
+    const sentinel = topSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setShowTopPill(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+      },
+      { threshold: 0 }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [activeTab, selectedStory, searchOpen]);
 
   const ensureTopicStories = useCallback(
     async (category: FeedFilter) => {
@@ -898,18 +1286,17 @@ function App() {
     void refreshFeed(true).finally(() => setInitialFeedSettled(true));
   }, [refreshFeed]);
 
-  // Minimum unhurried splash duration + max ceiling so feeds load right as animation ends
   useEffect(() => {
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const minTimer = window.setTimeout(
       () => setMinSplashDone(true),
-      prefersReduced ? 200 : 2050
+      prefersReduced ? 200 : 1950
     );
     const maxTimer = window.setTimeout(
       () => setInitialFeedSettled(true),
-      prefersReduced ? 300 : 3800
+      prefersReduced ? 300 : 3600
     );
     return () => {
       window.clearTimeout(minTimer);
@@ -929,12 +1316,11 @@ function App() {
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const doneTimer = window.setTimeout(
       () => setSplashPhase("done"),
-      prefersReduced ? 160 : 680
+      prefersReduced ? 160 : 640
     );
     return () => window.clearTimeout(doneTimer);
   }, [splashPhase]);
 
-  // Sync background news notifications worker on native Android
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const enabled = preferences.backgroundNewsAlerts ?? true;
@@ -995,7 +1381,8 @@ function App() {
     let removeListener: (() => void) | undefined;
     void CapacitorApp.addListener("backButton", () => {
       const state = navStateRef.current;
-      if (state.regionSheetOpen) setRegionSheetOpen(false);
+      if (state.briefOpen) setBriefOpen(false);
+      else if (state.regionSheetOpen) setRegionSheetOpen(false);
       else if (state.selectedStory) setSelectedStory(null);
       else if (state.searchOpen) setSearchOpen(false);
       else if (state.activeTab !== "home") {
@@ -1025,26 +1412,21 @@ function App() {
 
   useEffect(() => {
     const isDark = resolvedTheme === "midnight";
-    const bgHex = isDark ? "#000000" : "#FAF7F0";
+    const bgHex = isDark ? "#000000" : "#F6F3EC";
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute("content", bgHex);
-    }
+    if (metaTheme) metaTheme.setAttribute("content", bgHex);
     document.documentElement.style.background = bgHex;
     document.body.style.background = bgHex;
 
     if (!Capacitor.isNativePlatform()) return;
-    void StatusBar.setBackgroundColor({
-      color: bgHex,
-    });
-    void StatusBar.setStyle({
-      style: isDark ? Style.Dark : Style.Light,
-    });
+    void StatusBar.setBackgroundColor({ color: bgHex });
+    void StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
   }, [resolvedTheme]);
 
   useEffect(
     () => () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
+      if (regionCloseTimer.current) clearTimeout(regionCloseTimer.current);
     },
     []
   );
@@ -1059,8 +1441,8 @@ function App() {
           notifications: [
             {
               id: 74101,
-              title: "Your Orbit news edition is ready",
-              body: "Catch up on today's Karnataka, Tech, and World headlines.",
+              title: "Your Orbit edition is ready",
+              body: "Catch up on today's Karnataka, Tech, and World brief.",
               schedule: { at: nextReminderDate(preferences.reminderTime), repeats: true },
               smallIcon: "ic_stat_orbit",
             },
@@ -1096,13 +1478,7 @@ function App() {
       setRegionSheetOpen(false);
       setRegionSheetClosing(false);
       regionCloseTimer.current = null;
-    }, 190);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (regionCloseTimer.current) clearTimeout(regionCloseTimer.current);
-    };
+    }, 180);
   }, []);
 
   const selectRegion = useCallback(
@@ -1125,7 +1501,7 @@ function App() {
           ? current.filter((item) => item.id !== story.id)
           : [story, ...current];
         smartHaptic.bookmark(!isSaved);
-        notify(isSaved ? "Removed from Saved." : "Saved for offline reading.");
+        notify(isSaved ? "Removed from Saved" : "Saved for offline reading");
         return next;
       });
     },
@@ -1135,7 +1511,7 @@ function App() {
   const clearSaved = useCallback(() => {
     smartHaptic.toggle(false);
     setSavedArchive([]);
-    notify("Saved list cleared.");
+    notify("Saved list cleared");
   }, [notify, setSavedArchive]);
 
   const openStory = useCallback(
@@ -1143,20 +1519,15 @@ function App() {
       smartHaptic.openStory(story.readMinutes);
       setRawRitual((prev) => {
         const { next, added, justCompleted } = recordArticleInRitual(prev, story.id);
-        if (added) {
-          window.setTimeout(() => {
-            smartHaptic.ritualStep(next.readIdsToday.length, DAILY_RITUAL_GOAL);
-          }, 110);
-        }
-        if (justCompleted) {
-          notify(
-            `Daily ritual complete! ${next.currentStreak}-day streak`
-          );
+        if (added && justCompleted) {
+          smartHaptic.ritualStep(next.readIdsToday.length, DAILY_RITUAL_GOAL);
+          notify(`Daily goal hit · ${next.currentStreak}d streak!`);
         }
         return next;
       });
       setSearchOpen(false);
       setRegionSheetOpen(false);
+      setBriefOpen(false);
       setSelectedStory(story);
       window.scrollTo(0, 0);
     },
@@ -1170,16 +1541,16 @@ function App() {
       state.activeTab === tab &&
       !state.searchOpen &&
       !state.selectedStory &&
-      !state.regionSheetOpen
+      !state.regionSheetOpen &&
+      !state.briefOpen
     ) {
-      if (window.scrollY > 0) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
+      if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
     if (state.searchOpen) setSearchOpen(false);
     if (state.selectedStory) setSelectedStory(null);
     if (state.regionSheetOpen) setRegionSheetOpen(false);
+    if (state.briefOpen) setBriefOpen(false);
     setActiveTab(tab);
     if (window.scrollY > 0) window.scrollTo(0, 0);
   }, []);
@@ -1190,6 +1561,7 @@ function App() {
     setSearchOpen(true);
     setSelectedStory(null);
     setRegionSheetOpen(false);
+    setBriefOpen(false);
     window.scrollTo(0, 0);
   }, []);
 
@@ -1206,10 +1578,10 @@ function App() {
         } else {
           await navigator.clipboard.writeText(story.url);
           smartHaptic.outcome(true);
-          notify("Link copied.");
+          notify("Link copied");
         }
       } catch {
-        // User cancelled share
+        // Cancelled
       }
     },
     [notify]
@@ -1235,7 +1607,7 @@ function App() {
             () => {}
           );
         }
-        notify("Background breaking news alerts paused.");
+        notify("Live news alerts paused");
         return;
       }
 
@@ -1247,16 +1619,16 @@ function App() {
               ? current
               : await LocalNotifications.requestPermissions();
           if (permissions.display !== "granted") {
-            notify("Allow notifications in Android settings for live news alerts.");
+            notify("Allow notifications in Android settings");
             return;
           }
           await OrbitBackground.setBackgroundAlertsEnabled({ enabled: true });
         } catch {
-          // Keep preference updated even if check fails
+          // Keep preference updated
         }
       }
       patchPreferences({ backgroundNewsAlerts: true });
-      notify("Background news alerts enabled.");
+      notify("Live news alerts enabled");
     },
     [notify, patchPreferences]
   );
@@ -1273,11 +1645,11 @@ function App() {
           }
         }
         patchPreferences({ dailyReminder: false });
-        notify("Daily reminder turned off.");
+        notify("Daily reminder off");
         return;
       }
       if (!Capacitor.isNativePlatform()) {
-        notify("Daily reminders run on the Android app.");
+        notify("Daily reminders run on Android");
         return;
       }
       try {
@@ -1287,13 +1659,13 @@ function App() {
             ? current
             : await LocalNotifications.requestPermissions();
         if (permissions.display !== "granted") {
-          notify("Allow notifications in Android settings to enable reminders.");
+          notify("Allow notifications in Android settings");
           return;
         }
         patchPreferences({ dailyReminder: true });
-        notify(`Daily reminder set for ${preferences.reminderTime}.`);
+        notify(`Reminder set for ${preferences.reminderTime}`);
       } catch {
-        notify("Notifications are unavailable on this device.");
+        notify("Notifications unavailable");
       }
     },
     [notify, patchPreferences, preferences.reminderTime]
@@ -1318,7 +1690,10 @@ function App() {
   const filteredStories = useMemo(() => {
     const base = stories.filter((story) => {
       if (activeFilter === "For you") {
-        if (preferences.region === "Mangalore, Karnataka" && story.category === "Mangalore") {
+        if (
+          preferences.region === "Mangalore, Karnataka" &&
+          story.category === "Mangalore"
+        ) {
           return true;
         }
         return (
@@ -1328,8 +1703,27 @@ function App() {
       }
       return story.category === activeFilter;
     });
-    return base.length > 0 || activeFilter !== "For you" ? base : stories;
-  }, [activeFilter, preferences.followedTopics, preferences.region, stories]);
+    const resolved = base.length > 0 || activeFilter !== "For you" ? base : stories;
+    return unreadOnly ? resolved.filter((s) => !readIdSet.has(s.id)) : resolved;
+  }, [activeFilter, preferences.followedTopics, preferences.region, readIdSet, stories, unreadOnly]);
+
+  const briefStories = useMemo(() => {
+    const picked: Story[] = [];
+    const seenCats = new Set<string>();
+    const pool = filteredStories.length >= 5 ? filteredStories : stories;
+    for (const s of pool) {
+      if (picked.length >= 5) break;
+      if (!seenCats.has(s.category)) {
+        seenCats.add(s.category);
+        picked.push(s);
+      }
+    }
+    for (const s of pool) {
+      if (picked.length >= 5) break;
+      if (!picked.some((p) => p.id === s.id)) picked.push(s);
+    }
+    return picked;
+  }, [filteredStories, stories]);
 
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -1352,93 +1746,16 @@ function App() {
 
   const heroStory = useMemo(() => {
     const withImage = filteredStories.find((s) => s.hasRealImage);
-    return withImage ?? filteredStories[0] ?? stories[0] ?? SAMPLE_STORIES[0];
-  }, [filteredStories, stories]);
+    return withImage ?? filteredStories[0] ?? null;
+  }, [filteredStories]);
 
   const visibleStories = useMemo(
-    () => filteredStories.filter((story) => story.id !== heroStory.id),
-    [filteredStories, heroStory.id]
+    () =>
+      heroStory
+        ? filteredStories.filter((story) => story.id !== heroStory.id)
+        : filteredStories,
+    [filteredStories, heroStory]
   );
-
-  const resetPullVisual = () => {
-    pullDistanceRef.current = 0;
-    pullReadyRef.current = false;
-    if (pullIndicatorRef.current) {
-      pullIndicatorRef.current.style.opacity = "0";
-      pullIndicatorRef.current.style.transform = "translate3d(-50%, -18px, 0)";
-    }
-  };
-
-  const onTouchStart = (event: React.TouchEvent<HTMLElement>) => {
-    const target = event.target as Element | null;
-    if (
-      selectedStory ||
-      searchOpen ||
-      regionSheetOpen ||
-      refreshLock.current ||
-      target?.closest(".bottom-nav, .topbar-shell, .region-popover")
-    ) {
-      touchStartY.current = null;
-      return;
-    }
-    touchStartY.current =
-      window.scrollY <= 2 ? event.touches[0]?.clientY ?? null : null;
-    pullDistanceRef.current = 0;
-    pullReadyRef.current = false;
-  };
-
-  const onTouchMove = (event: React.TouchEvent<HTMLElement>) => {
-    if (touchStartY.current === null || refreshLock.current) return;
-    const delta = (event.touches[0]?.clientY ?? 0) - touchStartY.current;
-    if (delta < 0) {
-      // User is scrolling down into the feed — disengage pull-to-refresh immediately.
-      touchStartY.current = null;
-      if (pullDistanceRef.current > 0) resetPullVisual();
-      return;
-    }
-    if (delta <= 12) {
-      if (pullDistanceRef.current > 0) resetPullVisual();
-      return;
-    }
-    if (window.scrollY > 2) {
-      touchStartY.current = null;
-      if (pullDistanceRef.current > 0) resetPullVisual();
-      return;
-    }
-    const damped = Math.min(88, (delta - 10) * 0.55);
-    pullDistanceRef.current = damped;
-    const isReady = damped >= 56;
-    if (isReady !== pullReadyRef.current) {
-      pullReadyRef.current = isReady;
-      smartHaptic.pullDetent(isReady);
-    }
-    if (pullIndicatorRef.current) {
-      const progress = Math.min(1, damped / 56);
-      pullIndicatorRef.current.style.opacity = String(progress);
-      pullIndicatorRef.current.style.transform = `translate3d(-50%, ${Math.round(
-        damped * 0.45
-      )}px, 0)`;
-    }
-    if (pullLabelRef.current) {
-      pullLabelRef.current.textContent = isReady
-        ? "Release to refresh"
-        : "Pull to refresh";
-    }
-  };
-
-  const onTouchEnd = () => {
-    const shouldRefresh =
-      touchStartY.current !== null &&
-      pullDistanceRef.current >= 56 &&
-      !selectedStory &&
-      !searchOpen;
-    touchStartY.current = null;
-    resetPullVisual();
-    if (shouldRefresh) {
-      smartHaptic.tap();
-      void refreshFeed();
-    }
-  };
 
   const pageKey = searchOpen
     ? "search"
@@ -1449,10 +1766,21 @@ function App() {
   const isInitialSkeleton =
     isRefreshing && feedMode === "sample" && stories === SAMPLE_STORIES;
 
+  const showTopicsInHeader =
+    !selectedStory && !searchOpen && (activeTab === "home" || activeTab === "discover");
+
+  const cycleTextSize = (direction: -1 | 1) => {
+    smartHaptic.selection();
+    const order: Preferences["textSize"][] = ["compact", "standard", "relaxed"];
+    const idx = order.indexOf(preferences.textSize);
+    const next = order[Math.max(0, Math.min(order.length - 1, idx + direction))];
+    patchPreferences({ textSize: next });
+  };
+
   return (
     <div
       className={`app-shell theme-${resolvedTheme} text-${preferences.textSize} ${
-        preferences.blurEffects ? "" : "no-blur"
+        preferences.blurEffects ? "blur-on" : ""
       } ${
         splashPhase === "active"
           ? "app-shell--splash-active"
@@ -1460,9 +1788,6 @@ function App() {
             ? "app-shell--splash-reveal"
             : ""
       }`}
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-      onTouchEnd={onTouchEnd}
     >
       {splashPhase !== "done" && (
         <LaunchSplash
@@ -1486,7 +1811,7 @@ function App() {
               }}
               aria-label="Go back"
             >
-              <ArrowLeft size={18} />
+              <ChevronLeft size={18} />
               <span>Back</span>
             </button>
           ) : (
@@ -1500,25 +1825,51 @@ function App() {
                 <OrbitLogo size={26} />
                 <span className="brand-wordmark__text">
                   <strong>Orbit</strong>
-                  <small>By yashwathr</small>
                 </span>
               </button>
+              <span
+                className={`live-dot ${isRefreshing ? "live-dot--syncing" : ""}`}
+                title={isRefreshing ? "Syncing live wire" : "Live"}
+              />
             </div>
           )}
 
           {selectedStory ? (
             <div className="topbar__actions">
+              <div className="reader-size-pill" role="group" aria-label="Text size">
+                <button
+                  onClick={() => cycleTextSize(-1)}
+                  aria-label="Smaller text"
+                >
+                  A
+                </button>
+                <button
+                  onClick={() => cycleTextSize(1)}
+                  aria-label="Larger text"
+                >
+                  A
+                </button>
+              </div>
               <button
                 className="topbar__icon"
                 onClick={() => void shareStory(selectedStory)}
                 aria-label="Share story"
               >
-                <Share2 size={18} />
+                <Share2 size={17} />
               </button>
-              <BookmarkButton
-                saved={savedIdSet.has(selectedStory.id)}
+              <button
+                className={`topbar__icon ${
+                  savedIdSet.has(selectedStory.id) ? "topbar__icon--accent" : ""
+                }`}
                 onClick={() => toggleBookmark(selectedStory)}
-              />
+                aria-label={savedIdSet.has(selectedStory.id) ? "Unsave" : "Save"}
+              >
+                {savedIdSet.has(selectedStory.id) ? (
+                  <BookmarkCheck size={17} />
+                ) : (
+                  <Bookmark size={17} />
+                )}
+              </button>
             </div>
           ) : searchOpen ? (
             <button
@@ -1540,30 +1891,30 @@ function App() {
                 </span>
               )}
               <button
+                className="topbar__icon topbar__icon--accent"
+                onClick={() => {
+                  smartHaptic.tap();
+                  setBriefOpen(true);
+                }}
+                aria-label="Open 60-second daily brief"
+                title="Daily Brief"
+              >
+                <Sparkles size={17} />
+              </button>
+              <button
                 className="topbar__icon"
                 onClick={openSearch}
                 aria-label="Search headlines"
               >
-                <Search size={18} />
-              </button>
-              <button
-                className={`topbar__icon ${isRefreshing ? "topbar__icon--syncing" : ""}`}
-                onClick={() => {
-                  smartHaptic.tap();
-                  void refreshFeed();
-                }}
-                aria-label="Refresh headlines"
-                disabled={isRefreshing}
-              >
-                <OrbitSpinner size={19} active={isRefreshing} />
+                <Search size={17} />
               </button>
             </div>
           )}
         </div>
 
-        {!selectedStory && !searchOpen && (activeTab === "home" || activeTab === "discover") && (
+        {showTopicsInHeader && (
           <div className="topbar__topics">
-            <CategoryTabs value={activeFilter} onChange={handleFilterChange} />
+            <CategoryPills value={activeFilter} onChange={handleFilterChange} />
           </div>
         )}
       </header>
@@ -1582,27 +1933,24 @@ function App() {
       <main
         key={pageKey}
         className={`app-content page-enter ${
-          !selectedStory && !searchOpen && (activeTab === "home" || activeTab === "discover")
-            ? "app-content--with-topics"
-            : "app-content--compact"
+          showTopicsInHeader ? "" : "app-content--compact"
         }`}
       >
+        <div ref={topSentinelRef} className="scroll-sentinel" aria-hidden="true" />
+
         {selectedStory ? (
           <ArticlePage
             story={selectedStory}
             saved={savedIdSet.has(selectedStory.id)}
             onBookmark={() => toggleBookmark(selectedStory)}
             savedIdSet={savedIdSet}
+            readIdSet={readIdSet}
             onRelatedBookmark={toggleBookmark}
-            onShare={() => void shareStory(selectedStory)}
+            onShare={shareStory}
             onOriginal={() => void openOriginal(selectedStory)}
             related={stories
-              .filter(
-                (s) =>
-                  s.id !== selectedStory.id &&
-                  (s.category === selectedStory.category || true)
-              )
-              .slice(0, 5)}
+              .filter((s) => s.id !== selectedStory.id)
+              .slice(0, 4)}
             openStory={openStory}
           />
         ) : searchOpen ? (
@@ -1612,7 +1960,9 @@ function App() {
             results={searchResults}
             onOpen={openStory}
             savedIdSet={savedIdSet}
+            readIdSet={readIdSet}
             onBookmark={toggleBookmark}
+            onShare={shareStory}
             isLive={feedMode === "live"}
           />
         ) : activeTab === "settings" ? (
@@ -1639,14 +1989,16 @@ function App() {
                 void LocalNotifications.cancel({ notifications: [{ id: 74101 }] });
               }
               setPreferences(DEFAULT_PREFERENCES);
-              notify("Preferences reset.");
+              notify("Preferences reset");
             }}
           />
         ) : activeTab === "saved" ? (
           <SavedPage
             stories={savedArchive}
+            readIdSet={readIdSet}
             onOpen={openStory}
             onBookmark={toggleBookmark}
+            onShare={shareStory}
             onClearAll={clearSaved}
             onDiscover={() => changeTab("discover", true)}
           />
@@ -1654,25 +2006,44 @@ function App() {
           <DiscoverPage
             stories={filteredStories}
             activeFilter={activeFilter}
+            unreadOnly={unreadOnly}
+            onToggleUnread={() => {
+              smartHaptic.selection();
+              setUnreadOnly((v) => !v);
+            }}
             onOpen={openStory}
             onBookmark={toggleBookmark}
+            onShare={shareStory}
             savedIdSet={savedIdSet}
+            readIdSet={readIdSet}
             isRefreshing={isRefreshing || loadingTopic === activeFilter}
             updated={updatedLabel(lastUpdated)}
-            onRefresh={() => {
-              smartHaptic.tap();
-              void refreshFeed();
-            }}
           />
         ) : (
           <HomePage
+            region={preferences.region}
             allCount={filteredStories.length}
             activeFilter={activeFilter}
+            unreadOnly={unreadOnly}
+            onToggleUnread={() => {
+              smartHaptic.selection();
+              setUnreadOnly((v) => !v);
+            }}
             hero={heroStory}
             latest={visibleStories}
             savedIdSet={savedIdSet}
+            readIdSet={readIdSet}
             onOpen={openStory}
             onBookmark={toggleBookmark}
+            onShare={shareStory}
+            onOpenRegion={() => {
+              smartHaptic.tap();
+              openRegionSheet();
+            }}
+            onOpenBrief={() => {
+              smartHaptic.tap();
+              setBriefOpen(true);
+            }}
             isLoading={
               isInitialSkeleton ||
               (loadingTopic === activeFilter && filteredStories.length === 0)
@@ -1683,6 +2054,20 @@ function App() {
           />
         )}
       </main>
+
+      {showTopPill && !selectedStory && !searchOpen && (
+        <button
+          className="top-pill"
+          onClick={() => {
+            smartHaptic.tap();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          aria-label="Scroll to top"
+        >
+          <ArrowUp size={14} />
+          Top
+        </button>
+      )}
 
       {!selectedStory && !searchOpen && (
         <nav className="bottom-nav" aria-label="Main navigation">
@@ -1714,6 +2099,14 @@ function App() {
         </nav>
       )}
 
+      {briefOpen && (
+        <DailyBriefSheet
+          stories={briefStories}
+          onClose={() => setBriefOpen(false)}
+          onOpenStory={openStory}
+        />
+      )}
+
       {regionSheetOpen && (
         <div
           className={`sheet-backdrop sheet-backdrop--popover ${
@@ -1727,44 +2120,44 @@ function App() {
             closeRegionSheet();
           }}
         >
-          <div className="region-popover-wrap">
-            <div
-              className={`region-popover ${
-                regionSheetClosing ? "region-popover--closing" : ""
-              }`}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="region-popover__header">
-                <span>Edition</span>
-                <button
-                  className="region-popover__close"
-                  onClick={() => {
-                    smartHaptic.tap();
-                    closeRegionSheet();
-                  }}
-                  aria-label="Close region picker"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-              <div className="region-popover__list">
-                {REGION_OPTIONS.map((region) => {
-                  const selected = preferences.region === region;
-                  return (
-                    <button
-                      key={region}
-                      className={`region-option ${selected ? "region-option--selected" : ""}`}
-                      onClick={() => selectRegion(region)}
-                    >
-                      <span>
-                        <MapPin size={15} />
-                        {region}
-                      </span>
-                      {selected && <Check size={16} />}
-                    </button>
-                  );
-                })}
-              </div>
+          <div
+            className={`region-popover ${
+              regionSheetClosing ? "region-popover--closing" : ""
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="region-popover__header">
+              <span>Edition</span>
+              <button
+                className="region-popover__close"
+                onClick={() => {
+                  smartHaptic.tap();
+                  closeRegionSheet();
+                }}
+                aria-label="Close region picker"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="region-popover__list">
+              {REGION_OPTIONS.map((region) => {
+                const selected = preferences.region === region;
+                return (
+                  <button
+                    key={region}
+                    className={`region-option ${
+                      selected ? "region-option--selected" : ""
+                    }`}
+                    onClick={() => selectRegion(region)}
+                  >
+                    <span>
+                      <MapPin size={15} />
+                      {region}
+                    </span>
+                    {selected && <Check size={16} />}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1780,78 +2173,93 @@ function App() {
   );
 }
 
-function DailyRitualCard({ ritual }: { ritual: ReadingRitualState }) {
+function PulseCard({
+  ritual,
+  onOpenBrief,
+}: {
+  ritual: ReadingRitualState;
+  onOpenBrief: () => void;
+}) {
   const readCount = ritual.readIdsToday.length;
   const clamped = Math.min(readCount, DAILY_RITUAL_GOAL);
-  const remaining = Math.max(0, DAILY_RITUAL_GOAL - readCount);
   const completed = readCount >= DAILY_RITUAL_GOAL;
+  const circumference = 2 * Math.PI * 15;
+  const offset = circumference * (1 - clamped / DAILY_RITUAL_GOAL);
 
   return (
-    <section
-      className={`ritual-card ${completed ? "ritual-card--done" : ""}`}
-      aria-label="Daily reading ritual"
-      onClick={() => smartHaptic.tap()}
-    >
-      <div className="ritual-card__top">
-        <div className="ritual-card__title">
-          <span className="ritual-card__icon">
-            {completed ? <Sparkles size={15} /> : <Flame size={15} />}
-          </span>
-          <div>
-            <strong>Daily Ritual · {clamped}/{DAILY_RITUAL_GOAL}</strong>
-            <small>
-              {completed
-                ? `Completed today · Best streak ${ritual.longestStreak}d`
-                : `Read ${remaining} more ${remaining === 1 ? "article" : "articles"} to ${
-                    ritual.currentStreak > 0 ? "keep" : "start"
-                  } your streak`}
-            </small>
-          </div>
+    <section className="pulse-bar" aria-label="Today's reading pulse">
+      <div className="pulse-bar__left">
+        <div className="pulse-ring">
+          <svg viewBox="0 0 38 38" aria-hidden="true">
+            <circle cx="19" cy="19" r="15" className="pulse-ring__track" />
+            <circle
+              cx="19"
+              cy="19"
+              r="15"
+              className="pulse-ring__fill"
+              strokeDasharray={circumference}
+              strokeDashoffset={offset}
+            />
+          </svg>
+          <span>{clamped}</span>
         </div>
-        <span
-          className={`ritual-streak-pill ${
-            ritual.currentStreak > 0 ? "ritual-streak-pill--active" : ""
-          }`}
-        >
-          <Flame size={12} />
-          {ritual.currentStreak > 0 ? `${ritual.currentStreak}d streak` : "0d streak"}
-        </span>
+        <div className="pulse-bar__text">
+          <strong>
+            {completed
+              ? "Daily goal complete"
+              : `${DAILY_RITUAL_GOAL - clamped} left for today`}
+          </strong>
+          <small>
+            <Flame size={11} />
+            {ritual.currentStreak > 0
+              ? `${ritual.currentStreak}-day streak`
+              : "Start your streak"}
+          </small>
+        </div>
       </div>
 
-      <div className="ritual-segments" aria-hidden="true">
-        {Array.from({ length: DAILY_RITUAL_GOAL }).map((_, idx) => (
-          <span
-            key={idx}
-            className={`ritual-segment ${
-              idx < clamped ? "ritual-segment--filled" : ""
-            }`}
-          />
-        ))}
-      </div>
+      <button className="brief-trigger" onClick={onOpenBrief}>
+        <Sparkles size={14} />
+        Brief me
+      </button>
     </section>
   );
 }
 
 function HomePage({
+  region,
   allCount,
   activeFilter,
+  unreadOnly,
+  onToggleUnread,
   hero,
   latest,
   savedIdSet,
+  readIdSet,
   onOpen,
   onBookmark,
+  onShare,
+  onOpenRegion,
+  onOpenBrief,
   isLoading,
   isTopicLoading,
   ritual,
   onExplore,
 }: {
+  region: string;
   allCount: number;
   activeFilter: FeedFilter;
-  hero: Story;
+  unreadOnly: boolean;
+  onToggleUnread: () => void;
+  hero: Story | null;
   latest: Story[];
   savedIdSet: Set<string>;
+  readIdSet: Set<string>;
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
+  onShare: (story: Story) => void;
+  onOpenRegion: () => void;
+  onOpenBrief: () => void;
   isLoading: boolean;
   isTopicLoading: boolean;
   ritual: ReadingRitualState;
@@ -1859,54 +2267,95 @@ function HomePage({
 }) {
   return (
     <>
-      <DailyRitualCard ritual={ritual} />
+      <div className="today-intro">
+        <div className="today-intro__copy">
+          <h1>{getGreeting()}</h1>
+          <span>{getTodayLabel()}</span>
+        </div>
+        <button className="edition-pill" onClick={onOpenRegion}>
+          <MapPin size={12} />
+          {region.split(",")[0]}
+          <ChevronDown size={13} />
+        </button>
+      </div>
+
+      <PulseCard ritual={ritual} onOpenBrief={onOpenBrief} />
 
       {isLoading ? (
         <SkeletonFeed />
+      ) : !hero ? (
+        <EmptyState
+          title={unreadOnly ? "All caught up!" : "No stories yet"}
+          description={
+            unreadOnly
+              ? "You've read every story in this topic today."
+              : "Pull down to fetch fresh headlines."
+          }
+          action={
+            unreadOnly ? (
+              <button className="primary-btn" onClick={onToggleUnread}>
+                Show all stories
+              </button>
+            ) : undefined
+          }
+        />
       ) : (
         <>
           <LeadStory
             story={hero}
             saved={savedIdSet.has(hero.id)}
+            read={readIdSet.has(hero.id)}
             onOpen={onOpen}
             onBookmark={onBookmark}
+            onShare={onShare}
           />
 
           <section className="wire-section">
             <div className="wire-header">
-              <h2>
-                {activeFilter === "For you" ? "Latest headlines" : activeFilter}
-              </h2>
-              {isTopicLoading ? (
-                <span className="wire-loading">Loading more…</span>
-              ) : (
-                <button className="wire-link" onClick={onExplore}>
-                  All ({allCount}) <ArrowRight size={14} />
+              <h2>{activeFilter === "For you" ? "Latest" : activeFilter}</h2>
+              <div className="wire-header__controls">
+                <button
+                  className={`unread-toggle ${unreadOnly ? "unread-toggle--active" : ""}`}
+                  onClick={onToggleUnread}
+                  aria-pressed={unreadOnly}
+                >
+                  {unreadOnly ? "Unread only" : "All"}
                 </button>
-              )}
+                {isTopicLoading ? (
+                  <span className="wire-loading">Loading…</span>
+                ) : (
+                  <button className="wire-link" onClick={onExplore}>
+                    More <ArrowRight size={14} />
+                  </button>
+                )}
+              </div>
             </div>
 
             {latest.length ? (
               <div className="story-list">
-                {latest.slice(0, 24).map((story) => (
+                {latest.slice(0, 16).map((story) => (
                   <StoryRow
                     key={story.id}
                     story={story}
                     saved={savedIdSet.has(story.id)}
+                    read={readIdSet.has(story.id)}
                     onOpen={onOpen}
                     onBookmark={onBookmark}
+                    onShare={onShare}
                   />
                 ))}
               </div>
             ) : (
               <div className="filter-empty">
-                No stories in {activeFilter} yet. Pull down to refresh.
+                {unreadOnly
+                  ? "No unread stories left in this feed."
+                  : `No more stories in ${activeFilter}.`}
               </div>
             )}
 
-            {latest.length > 24 && (
+            {latest.length > 16 && (
               <button className="see-more-btn" onClick={onExplore}>
-                Browse all {allCount} stories in Explore <ArrowRight size={15} />
+                Explore all {allCount} stories <ArrowRight size={15} />
               </button>
             )}
           </section>
@@ -1919,28 +2368,34 @@ function HomePage({
 function DiscoverPage({
   stories,
   activeFilter,
+  unreadOnly,
+  onToggleUnread,
   onOpen,
   onBookmark,
+  onShare,
   savedIdSet,
+  readIdSet,
   isRefreshing,
   updated,
-  onRefresh,
 }: {
   stories: Story[];
   activeFilter: FeedFilter;
+  unreadOnly: boolean;
+  onToggleUnread: () => void;
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
+  onShare: (story: Story) => void;
   savedIdSet: Set<string>;
+  readIdSet: Set<string>;
   isRefreshing: boolean;
   updated: string;
-  onRefresh: () => void;
 }) {
-  const [visibleCount, setVisibleCount] = useState(24);
+  const [visibleCount, setVisibleCount] = useState(20);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setVisibleCount(24);
-  }, [activeFilter]);
+    setVisibleCount(20);
+  }, [activeFilter, unreadOnly]);
 
   useEffect(() => {
     if (visibleCount >= stories.length) return;
@@ -1949,7 +2404,7 @@ function DiscoverPage({
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          setVisibleCount((prev) => Math.min(stories.length, prev + 24));
+          setVisibleCount((prev) => Math.min(stories.length, prev + 20));
         }
       },
       { rootMargin: "260px" }
@@ -1968,11 +2423,16 @@ function DiscoverPage({
       <div className="page-header">
         <div>
           <h1>Explore</h1>
-          <p>{stories.length} stories · {updated}</p>
+          <p>
+            {stories.length} stories · {updated}
+          </p>
         </div>
-        <button onClick={onRefresh} className="refresh-chip" disabled={isRefreshing}>
-          <OrbitSpinner size={15} active={isRefreshing} />
-          Refresh
+        <button
+          className={`unread-toggle ${unreadOnly ? "unread-toggle--active" : ""}`}
+          onClick={onToggleUnread}
+          aria-pressed={unreadOnly}
+        >
+          {unreadOnly ? "Unread only" : "All"}
         </button>
       </div>
 
@@ -1986,8 +2446,10 @@ function DiscoverPage({
                 key={story.id}
                 story={story}
                 saved={savedIdSet.has(story.id)}
+                read={readIdSet.has(story.id)}
                 onOpen={onOpen}
                 onBookmark={onBookmark}
+                onShare={onShare}
               />
             ))}
           </div>
@@ -1997,18 +2459,29 @@ function DiscoverPage({
                 className="see-more-btn"
                 onClick={() => {
                   smartHaptic.selection();
-                  setVisibleCount((prev) => Math.min(stories.length, prev + 24));
+                  setVisibleCount((prev) => Math.min(stories.length, prev + 20));
                 }}
               >
-                Load more stories ({stories.length - visibleCount} remaining)
+                Load more ({stories.length - visibleCount} remaining)
               </button>
             </div>
           )}
         </>
       ) : (
         <EmptyState
-          title="No stories here yet"
-          description="Try another category or tap Refresh to fetch the latest headlines."
+          title={unreadOnly ? "All caught up!" : "No stories here yet"}
+          description={
+            unreadOnly
+              ? "Switch back to All to revisit headlines you already read."
+              : "Try another category or pull down to refresh."
+          }
+          action={
+            unreadOnly ? (
+              <button className="primary-btn" onClick={onToggleUnread}>
+                Show all stories
+              </button>
+            ) : undefined
+          }
         />
       )}
     </section>
@@ -2017,14 +2490,18 @@ function DiscoverPage({
 
 function SavedPage({
   stories,
+  readIdSet,
   onOpen,
   onBookmark,
+  onShare,
   onClearAll,
   onDiscover,
 }: {
   stories: Story[];
+  readIdSet: Set<string>;
   onOpen: (story: Story) => void;
   onBookmark: (story: Story) => void;
+  onShare: (story: Story) => void;
   onClearAll: () => void;
   onDiscover: () => void;
 }) {
@@ -2035,7 +2512,7 @@ function SavedPage({
           <h1>Saved</h1>
           <p>
             {stories.length
-              ? `${stories.length} ${stories.length === 1 ? "story" : "stories"} stored offline`
+              ? `${stories.length} ${stories.length === 1 ? "story" : "stories"} offline`
               : "Bookmarked stories stay available offline"}
           </p>
         </div>
@@ -2053,15 +2530,17 @@ function SavedPage({
               key={story.id}
               story={story}
               saved
+              read={readIdSet.has(story.id)}
               onOpen={onOpen}
               onBookmark={onBookmark}
+              onShare={onShare}
             />
           ))}
         </div>
       ) : (
         <EmptyState
           title="Nothing saved yet"
-          description="Tap the bookmark icon on any article to read it later offline."
+          description="Tap the bookmark icon on any story to read or listen offline."
           action={
             <button className="primary-btn" onClick={onDiscover}>
               Browse headlines <ArrowRight size={15} />
@@ -2079,7 +2558,9 @@ function SearchPage({
   results,
   onOpen,
   savedIdSet,
+  readIdSet,
   onBookmark,
+  onShare,
   isLive,
 }: {
   query: string;
@@ -2087,7 +2568,9 @@ function SearchPage({
   results: Story[];
   onOpen: (story: Story) => void;
   savedIdSet: Set<string>;
+  readIdSet: Set<string>;
   onBookmark: (story: Story) => void;
+  onShare: (story: Story) => void;
   isLive: boolean;
 }) {
   return (
@@ -2097,7 +2580,7 @@ function SearchPage({
         <input
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="Search headlines, Mangalore, Karnataka, tech…"
+          placeholder="Search Karnataka, Mangalore, tech…"
           aria-label="Search headlines, topics, and publishers"
           autoFocus
         />
@@ -2118,7 +2601,7 @@ function SearchPage({
         <span>
           {query
             ? `${results.length} result${results.length === 1 ? "" : "s"}`
-            : "Suggested topics"}
+            : "Popular topics"}
         </span>
         <span>{isLive ? "Live + Saved" : "Sample"}</span>
       </div>
@@ -2145,15 +2628,17 @@ function SearchPage({
               key={story.id}
               story={story}
               saved={savedIdSet.has(story.id)}
+              read={readIdSet.has(story.id)}
               onOpen={onOpen}
               onBookmark={onBookmark}
+              onShare={onShare}
             />
           ))}
         </div>
       ) : (
         <EmptyState
-          title="No matches found"
-          description="Try a shorter keyword or refresh the feed for newer stories."
+          title="No matches"
+          description="Try a shorter keyword or pull down on Today to refresh."
         />
       )}
     </section>
@@ -2169,16 +2654,18 @@ function ArticlePage({
   related,
   openStory,
   savedIdSet,
+  readIdSet,
   onRelatedBookmark,
 }: {
   story: Story;
   saved: boolean;
   onBookmark: () => void;
-  onShare: () => void;
+  onShare: (story: Story) => void;
   onOriginal: () => void;
   related: Story[];
   openStory: (story: Story) => void;
   savedIdSet: Set<string>;
+  readIdSet: Set<string>;
   onRelatedBookmark: (story: Story) => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -2309,9 +2796,9 @@ function ArticlePage({
       <div className="article-progress-track" aria-hidden="true">
         <div ref={progressBarRef} className="article-progress-bar" />
       </div>
-      <div className="article-meta">
-        <span className="story-cat">{story.category}</span>
-        <span>·</span>
+
+      <div className="story-meta">
+        <span className="cat-chip">{story.category}</span>
         <span className="story-source">{story.source}</span>
         <span>·</span>
         <span>{ageLabel(story.publishedAt)}</span>
@@ -2362,12 +2849,16 @@ function ArticlePage({
           <span>Read full story on {story.source}</span>
           <ArrowUpRight size={17} />
         </button>
-        <div className="article-secondary-actions article-secondary-actions--triple">
+        <div className="article-secondary-actions">
           <button
             className={`article-action ${isSpeaking ? "article-action--saved" : ""}`}
             onClick={toggleListen}
           >
-            {isSpeaking ? <Square size={14} fill="currentColor" /> : <Volume2 size={16} />}
+            {isSpeaking ? (
+              <Square size={14} fill="currentColor" />
+            ) : (
+              <Volume2 size={16} />
+            )}
             <span>{isSpeaking ? "Stop" : "Listen"}</span>
           </button>
           <button
@@ -2377,7 +2868,7 @@ function ArticlePage({
             {saved ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
             <span>{saved ? "Saved" : "Save"}</span>
           </button>
-          <button className="article-action" onClick={onShare}>
+          <button className="article-action" onClick={() => onShare(story)}>
             <Share2 size={16} />
             <span>Share</span>
           </button>
@@ -2386,15 +2877,17 @@ function ArticlePage({
 
       {related.length > 0 && (
         <section className="article-related">
-          <h2 className="article-related__heading">More in this edition</h2>
+          <h2 className="article-related__heading">Up next</h2>
           <div className="story-list">
             {related.map((item) => (
               <StoryRow
                 key={item.id}
                 story={item}
                 saved={savedIdSet.has(item.id)}
+                read={readIdSet.has(item.id)}
                 onOpen={openStory}
                 onBookmark={onRelatedBookmark}
+                onShare={onShare}
               />
             ))}
           </div>
@@ -2448,42 +2941,48 @@ function SettingsPage({
   const saveApiSettings = () => {
     smartHaptic.tap();
     const cleanedKey = keyDraft.trim();
-    const nextProvider = cleanedKey ? (providerDraft === "none" ? "gnews" : providerDraft) : "none";
+    const nextProvider = cleanedKey
+      ? providerDraft === "none"
+        ? "gnews"
+        : providerDraft
+      : "none";
     onPatch({ newsApiProvider: nextProvider, newsApiKey: cleanedKey });
-    notify(cleanedKey ? "API key saved. Refreshing feed…" : "API key cleared.");
+    notify(cleanedKey ? "API key saved. Syncing…" : "Using built-in feeds");
     onRefresh({ newsApiProvider: nextProvider, newsApiKey: cleanedKey });
   };
 
   const todayDone = Math.min(ritual.readIdsToday.length, DAILY_RITUAL_GOAL);
 
   return (
-    <section className="secondary-page settings-page">
+    <section className="secondary-page">
       <div className="page-header">
         <div>
           <h1>Settings</h1>
-          <p>Edition, news sources, and reading preferences</p>
+          <p>Edition, appearance, and reading tools</p>
         </div>
       </div>
 
       <section className="settings-group">
-        <h2 className="settings-label">Daily Reading Ritual</h2>
+        <h2 className="settings-label">Reading Streak</h2>
         <div className="settings-card settings-card--padded">
           <div className="ritual-stats-grid">
             <div className="ritual-stat">
-              <strong>{todayDone}/{DAILY_RITUAL_GOAL}</strong>
+              <strong>
+                {todayDone}/{DAILY_RITUAL_GOAL}
+              </strong>
               <small>Today</small>
             </div>
             <div className="ritual-stat">
               <strong>{ritual.currentStreak}d</strong>
-              <small>Current streak</small>
+              <small>Streak</small>
             </div>
             <div className="ritual-stat">
               <strong>{ritual.longestStreak}d</strong>
-              <small>Best streak</small>
+              <small>Best</small>
             </div>
             <div className="ritual-stat">
               <strong>{ritual.totalArticlesRead}</strong>
-              <small>Total read</small>
+              <small>Total</small>
             </div>
           </div>
         </div>
@@ -2495,7 +2994,7 @@ function SettingsPage({
           <button className="setting-row setting-row--button" onClick={onOpenRegion}>
             <span className="setting-row__copy">
               <strong>Region</strong>
-              <small>Includes Karnataka, Mangalore, and Global editions</small>
+              <small>Karnataka, Mangalore, and Global editions</small>
             </span>
             <span className="setting-row__value">
               {preferences.region}
@@ -2506,7 +3005,7 @@ function SettingsPage({
           <div className="setting-row">
             <span className="setting-row__copy">
               <strong>Hourly auto-refresh</strong>
-              <small>Update stories automatically while active</small>
+              <small>Keep headlines fresh automatically</small>
             </span>
             <Toggle
               checked={preferences.hourlyRefresh}
@@ -2527,9 +3026,7 @@ function SettingsPage({
             disabled={isRefreshing}
           >
             <span className="sync-row__copy">
-              <span>
-                {live ? `Live (${storyCount} stories)` : "Sample edition"}
-              </span>
+              <span>{live ? `Live · ${storyCount} stories` : "Sample edition"}</span>
               <small>{updatedLabel(lastUpdated)}</small>
             </span>
             <span className="sync-row__action">
@@ -2541,9 +3038,204 @@ function SettingsPage({
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-label">Optional Free News API Key</h2>
+        <h2 className="settings-label">Appearance & Feel</h2>
+        <div className="settings-card">
+          <div className="appearance-row">
+            <span className="setting-row__copy">
+              <strong>Theme</strong>
+            </span>
+            <div className="appearance-control" role="group" aria-label="Color theme">
+              <button
+                className={
+                  preferences.theme === "system"
+                    ? "appearance-option appearance-option--active"
+                    : "appearance-option"
+                }
+                onClick={() => {
+                  smartHaptic.selection();
+                  onPatch({ theme: "system" });
+                }}
+              >
+                <Smartphone size={13} />
+                Auto
+              </button>
+              <button
+                className={
+                  preferences.theme === "midnight"
+                    ? "appearance-option appearance-option--active"
+                    : "appearance-option"
+                }
+                onClick={() => {
+                  smartHaptic.selection();
+                  onPatch({ theme: "midnight" });
+                }}
+              >
+                <Moon size={13} />
+                Dark
+              </button>
+              <button
+                className={
+                  preferences.theme === "paper"
+                    ? "appearance-option appearance-option--active"
+                    : "appearance-option"
+                }
+                onClick={() => {
+                  smartHaptic.selection();
+                  onPatch({ theme: "paper" });
+                }}
+              >
+                <Sun size={13} />
+                Light
+              </button>
+            </div>
+          </div>
+
+          <div className="appearance-row">
+            <span className="setting-row__copy">
+              <strong>Text size</strong>
+              <small>Headline & summary scale</small>
+            </span>
+            <div className="text-size-control" role="group" aria-label="Text size">
+              <button
+                onClick={() => {
+                  smartHaptic.selection();
+                  onPatch({ textSize: "compact" });
+                }}
+                className={preferences.textSize === "compact" ? "text-size--active" : ""}
+                aria-label="Compact"
+              >
+                A
+              </button>
+              <button
+                onClick={() => {
+                  smartHaptic.selection();
+                  onPatch({ textSize: "standard" });
+                }}
+                className={preferences.textSize === "standard" ? "text-size--active" : ""}
+                aria-label="Standard"
+              >
+                A
+              </button>
+              <button
+                onClick={() => {
+                  smartHaptic.selection();
+                  onPatch({ textSize: "relaxed" });
+                }}
+                className={preferences.textSize === "relaxed" ? "text-size--active" : ""}
+                aria-label="Relaxed"
+              >
+                A
+              </button>
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <span className="setting-row__copy">
+              <strong>Frosted blur</strong>
+              <small>Adds haze behind bars (may reduce scroll smoothness)</small>
+            </span>
+            <Toggle
+              checked={preferences.blurEffects}
+              onChange={(blurEffects) => {
+                smartHaptic.toggle(blurEffects);
+                onPatch({ blurEffects });
+              }}
+              label="Frosted blur"
+            />
+          </div>
+
+          <div className="setting-row">
+            <span className="setting-row__copy">
+              <strong>Light haptics</strong>
+              <small>Short subtle ticks across taps</small>
+            </span>
+            <Toggle
+              checked={preferences.hapticsEnabled}
+              onChange={(hapticsEnabled) => {
+                if (hapticsEnabled) {
+                  setHapticsEnabled(true);
+                  smartHaptic.toggle(true);
+                } else {
+                  smartHaptic.toggle(false);
+                }
+                onPatch({ hapticsEnabled });
+              }}
+              label="Light haptics"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-label">Notifications</h2>
+        <div className="settings-card">
+          <div className="setting-row">
+            <span className="setting-row__copy">
+              <strong>Live news alerts</strong>
+              <small>Notify in background when new stories arrive</small>
+            </span>
+            <Toggle
+              checked={preferences.backgroundNewsAlerts}
+              onChange={(enabled) => void onBackgroundAlerts(enabled)}
+              label="Live news alerts"
+            />
+          </div>
+
+          <div className="setting-row">
+            <span className="setting-row__copy">
+              <strong>Daily reminder</strong>
+              <small>Morning notification on Android</small>
+            </span>
+            <Toggle
+              checked={preferences.dailyReminder}
+              onChange={(enabled) => void onReminder(enabled)}
+              label="Daily reminder"
+            />
+          </div>
+
+          {preferences.dailyReminder && (
+            <label className="reminder-time-row">
+              <span>
+                <Clock3 size={14} />
+                Reminder time
+              </span>
+              <input
+                type="time"
+                value={preferences.reminderTime}
+                onChange={(event) => {
+                  smartHaptic.selection();
+                  onPatch({ reminderTime: event.target.value });
+                }}
+              />
+            </label>
+          )}
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-label">For You Topics</h2>
+        <div className="topic-grid">
+          {STORY_CATEGORIES.map((topic) => {
+            const selected = preferences.followedTopics.includes(topic);
+            return (
+              <button
+                key={topic}
+                className={`topic-option ${selected ? "topic-option--selected" : ""}`}
+                onClick={() => onToggleTopic(topic)}
+                aria-pressed={selected}
+              >
+                <span>{topic}</span>
+                {selected && <Check size={14} />}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-label">Optional Free API Key</h2>
         <p className="settings-helper">
-          Orbit already pulls Karnataka (Udayavani), Mangalore (Daijiworld), Tech, and World news free without a key. Optionally add a free GNews or NewsData.io key for extra coverage.
+          Orbit works free out of the box with Udayavani, Daijiworld, Tech & World wires. Optionally add GNews or NewsData.io.
         </p>
         <div className="settings-card settings-card--padded">
           <div className="api-provider-row">
@@ -2554,7 +3246,7 @@ function SettingsPage({
                 setProviderDraft("none");
               }}
             >
-              Built-in Free
+              Built-in
             </button>
             <button
               className={`api-pill ${providerDraft === "gnews" ? "api-pill--active" : ""}`}
@@ -2589,202 +3281,9 @@ function SettingsPage({
           )}
           <div className="api-actions">
             <button className="primary-btn primary-btn--sm" onClick={saveApiSettings}>
-              {providerDraft === "none" ? "Use Built-in Feeds" : "Save & Sync"}
+              {providerDraft === "none" ? "Use Built-in" : "Save & Sync"}
             </button>
           </div>
-        </div>
-      </section>
-
-      <section className="settings-group">
-        <h2 className="settings-label">For You Topics</h2>
-        <div className="topic-grid">
-          {STORY_CATEGORIES.map((topic) => {
-            const selected = preferences.followedTopics.includes(topic);
-            return (
-              <button
-                key={topic}
-                className={`topic-option ${selected ? "topic-option--selected" : ""}`}
-                onClick={() => onToggleTopic(topic)}
-                aria-pressed={selected}
-              >
-                <span>{topic}</span>
-                {selected && <Check size={14} />}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="settings-group">
-        <h2 className="settings-label">Appearance, Haptics & Alerts</h2>
-        <div className="settings-card">
-          <div className="appearance-row">
-            <span className="setting-row__copy">
-              <strong>Theme</strong>
-            </span>
-            <div className="appearance-control" role="group" aria-label="Color theme">
-              <button
-                className={
-                  preferences.theme === "system"
-                    ? "appearance-option appearance-option--active"
-                    : "appearance-option"
-                }
-                onClick={() => {
-                  smartHaptic.selection();
-                  onPatch({ theme: "system" });
-                }}
-                aria-pressed={preferences.theme === "system"}
-              >
-                <Smartphone size={13} />
-                System
-              </button>
-              <button
-                className={
-                  preferences.theme === "midnight"
-                    ? "appearance-option appearance-option--active"
-                    : "appearance-option"
-                }
-                onClick={() => {
-                  smartHaptic.selection();
-                  onPatch({ theme: "midnight" });
-                }}
-                aria-pressed={preferences.theme === "midnight"}
-              >
-                <Moon size={13} />
-                AMOLED
-              </button>
-              <button
-                className={
-                  preferences.theme === "paper"
-                    ? "appearance-option appearance-option--active"
-                    : "appearance-option"
-                }
-                onClick={() => {
-                  smartHaptic.selection();
-                  onPatch({ theme: "paper" });
-                }}
-                aria-pressed={preferences.theme === "paper"}
-                aria-label="Light mode"
-              >
-                <Sun size={13} />
-                Light
-              </button>
-            </div>
-          </div>
-
-          <div className="setting-row">
-            <span className="setting-row__copy">
-              <strong>Glass & blur effects</strong>
-              <small>Frosted blur on bars & cards (turn off for solid colors)</small>
-            </span>
-            <Toggle
-              checked={preferences.blurEffects}
-              onChange={(blurEffects) => {
-                smartHaptic.toggle(blurEffects);
-                onPatch({ blurEffects });
-              }}
-              label="Glass and blur effects"
-            />
-          </div>
-
-          <div className="setting-row">
-            <span className="setting-row__copy">
-              <strong>Dynamic smart haptics</strong>
-              <small>Adaptive tactile feedback across taps, pulls & streaks</small>
-            </span>
-            <Toggle
-              checked={preferences.hapticsEnabled}
-              onChange={(hapticsEnabled) => {
-                if (hapticsEnabled) {
-                  setHapticsEnabled(true);
-                  smartHaptic.toggle(true);
-                } else {
-                  smartHaptic.toggle(false);
-                }
-                onPatch({ hapticsEnabled });
-              }}
-              label="Dynamic smart haptics"
-            />
-          </div>
-
-          <div className="appearance-row">
-            <span className="setting-row__copy">
-              <strong>Text size</strong>
-              <small>Headline and summary size</small>
-            </span>
-            <div className="text-size-control" role="group" aria-label="Reading text size">
-              <button
-                onClick={() => {
-                  smartHaptic.selection();
-                  onPatch({ textSize: "compact" });
-                }}
-                className={preferences.textSize === "compact" ? "text-size--active" : ""}
-                aria-label="Compact text"
-              >
-                A
-              </button>
-              <button
-                onClick={() => {
-                  smartHaptic.selection();
-                  onPatch({ textSize: "standard" });
-                }}
-                className={preferences.textSize === "standard" ? "text-size--active" : ""}
-                aria-label="Standard text"
-              >
-                A
-              </button>
-              <button
-                onClick={() => {
-                  smartHaptic.selection();
-                  onPatch({ textSize: "relaxed" });
-                }}
-                className={preferences.textSize === "relaxed" ? "text-size--active" : ""}
-                aria-label="Larger text"
-              >
-                A
-              </button>
-            </div>
-          </div>
-
-          <div className="setting-row">
-            <span className="setting-row__copy">
-              <strong>Live news notifications</strong>
-              <small>Check in background & alert when new stories arrive</small>
-            </span>
-            <Toggle
-              checked={preferences.backgroundNewsAlerts}
-              onChange={(enabled) => void onBackgroundAlerts(enabled)}
-              label="Live news notifications"
-            />
-          </div>
-
-          <div className="setting-row">
-            <span className="setting-row__copy">
-              <strong>Daily reminder</strong>
-              <small>Morning notification on Android</small>
-            </span>
-            <Toggle
-              checked={preferences.dailyReminder}
-              onChange={(enabled) => void onReminder(enabled)}
-              label="Daily briefing reminder"
-            />
-          </div>
-          {preferences.dailyReminder && (
-            <label className="reminder-time-row">
-              <span>
-                <Clock3 size={14} />
-                Reminder time
-              </span>
-              <input
-                type="time"
-                value={preferences.reminderTime}
-                onChange={(event) => {
-                  smartHaptic.selection();
-                  onPatch({ reminderTime: event.target.value });
-                }}
-              />
-            </label>
-          )}
         </div>
       </section>
 
@@ -2810,15 +3309,11 @@ function SettingsPage({
             yashwathr
           </a>
         </p>
-        <p className="about-version">Orbit News v{CURRENT_VERSION}</p>
+        <p className="about-version">Orbit v{CURRENT_VERSION}</p>
       </div>
     </section>
   );
 }
-
-const GITHUB_OWNER = "yashwathr";
-const GITHUB_REPO = "OrbitNews";
-const CURRENT_VERSION = "2.5.4";
 
 interface GitHubReleaseResponse {
   tag_name?: string;
@@ -2925,7 +3420,7 @@ function UpdateSection() {
       });
       setHasChecked(true);
     } catch {
-      setError("Couldn't reach GitHub releases. Tap below to open releases directly.");
+      setError("Couldn't reach GitHub releases.");
       setHasChecked(true);
     } finally {
       setChecking(false);
@@ -2935,7 +3430,7 @@ function UpdateSection() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void checkForUpdate();
-    }, 200);
+    }, 250);
     return () => window.clearTimeout(timer);
   }, [checkForUpdate]);
 
@@ -2943,11 +3438,8 @@ function UpdateSection() {
 
   const openUrl = useCallback(async (url: string) => {
     try {
-      if (Capacitor.isNativePlatform()) {
-        await Browser.open({ url });
-      } else {
-        window.open(url, "_blank", "noopener,noreferrer");
-      }
+      if (Capacitor.isNativePlatform()) await Browser.open({ url });
+      else window.open(url, "_blank", "noopener,noreferrer");
     } catch {
       window.open(url, "_blank", "noopener,noreferrer");
     }
@@ -2963,7 +3455,7 @@ function UpdateSection() {
 
   return (
     <section className="settings-group">
-      <h2 className="settings-label">App Updates & Downloads</h2>
+      <h2 className="settings-label">Updates</h2>
       <div className="settings-card settings-card--padded">
         <div className="update-current">
           <span>Installed version</span>
@@ -2971,21 +3463,18 @@ function UpdateSection() {
         </div>
 
         {hasChecked && latest && hasUpdate && (
-          <div className="update-result update-result--new">
+          <div className="update-result">
             <p className="update-new-tag">
-              New version available: <strong>{latest.tag}</strong>
+              New release: <strong>{latest.tag}</strong>
             </p>
             {latest.body && (
               <p className="update-notes">
-                {latest.body.length > 200
-                  ? `${latest.body.slice(0, 200).replace(/\s+\S*$/, "")}…`
+                {latest.body.length > 180
+                  ? `${latest.body.slice(0, 180).replace(/\s+\S*$/, "")}…`
                   : latest.body}
               </p>
             )}
-            <button
-              className="primary-btn primary-btn--full"
-              onClick={downloadLatestApk}
-            >
+            <button className="primary-btn primary-btn--full" onClick={downloadLatestApk}>
               <Download size={15} />
               Download APK ({latest.tag})
             </button>
@@ -2994,13 +3483,8 @@ function UpdateSection() {
 
         {hasChecked && latest && !hasUpdate && (
           <div className="update-result">
-            <p className="update-uptodate">
-              You're up to date (latest release: {latest.tag})
-            </p>
-            <button
-              className="primary-btn primary-btn--full"
-              onClick={downloadLatestApk}
-            >
+            <p className="update-uptodate">Up to date ({latest.tag})</p>
+            <button className="primary-btn primary-btn--full" onClick={downloadLatestApk}>
               <Download size={15} />
               Download APK ({latest.tag})
             </button>
@@ -3008,12 +3492,9 @@ function UpdateSection() {
         )}
 
         {(!hasChecked || (!latest && !checking)) && (
-          <button
-            className="primary-btn primary-btn--full"
-            onClick={downloadLatestApk}
-          >
+          <button className="primary-btn primary-btn--full" onClick={downloadLatestApk}>
             <Download size={15} />
-            Open GitHub APK Downloads
+            Open GitHub Releases
           </button>
         )}
 
@@ -3025,17 +3506,8 @@ function UpdateSection() {
           }}
           disabled={checking}
         >
-          {checking ? (
-            <>
-              <OrbitSpinner size={15} active />
-              Checking GitHub…
-            </>
-          ) : (
-            <>
-              <OrbitSpinner size={15} />
-              Check GitHub for updates
-            </>
-          )}
+          <OrbitSpinner size={15} active={checking} />
+          {checking ? "Checking…" : "Check for updates"}
         </button>
 
         {error && <p className="update-error">{error}</p>}
@@ -3051,7 +3523,7 @@ function UpdateSection() {
             }}
           >
             <GithubIcon size={14} />
-            View all releases on GitHub
+            View releases on GitHub
           </button>
         </div>
       </div>

@@ -93,7 +93,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   reminderTime: "08:00",
   theme: "system",
   textSize: "standard",
-  blurEffects: true,
+  blurEffects: false,
   hapticsEnabled: true,
   followedTopics: [
     "Mangalore",
